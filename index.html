@@ -424,7 +424,7 @@ async function wake(on){
 }
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&playing)wake(true)});
 function play(){if(!words.length)return;if(i>=words.length)i=0;playing=true;if(pk&&S.chars)pkRelocate('read',null,true);$('play').innerHTML=IC.pause+'<span>'+L('Пауза')+'</span>';wake(true);bgStart();if(S.voice&&hasTTS){autoVoice();vw=vt=0;speakStep()}else if(S.mode==='scroll'){showTape();lt=performance.now();raf=requestAnimationFrame(tloop)}else step()}
-function stop(){const wasPlaying=playing;playing=false;clearTimeout(tm);wake(false);bgStop();spk++;try{speechSynthesis.cancel()}catch(e){}cancelAnimationFrame(raf);savePosSoon();$('play').innerHTML=IC.play+'<span>'+L('Читать')+'</span>';upd();if(wasPlaying&&pk&&S.chars)pkStopped()}
+function stop(){const wasPlaying=playing;playing=false;clearTimeout(tm);clearTimeout(voiceRunTimer);clearTimeout(vrT);wake(false);bgStop();spk++;try{speechSynthesis.cancel()}catch(e){}cancelAnimationFrame(raf);savePosSoon();$('play').innerHTML=IC.play+'<span>'+L('Читать')+'</span>';upd();if(wasPlaying&&pk&&S.chars)pkStopped()}
 function toggle(){playing?stop():play()}
 function jump(d){const was=playing;stop();i=Math.max(0,Math.min(words.length-1,i+d));show();if(was)play()}
 
@@ -643,17 +643,23 @@ $('size').value=S.size;$('sv').textContent=S.size;
 $('font').value=S.font;$('theme').value=S.theme;
 $('orp').checked=S.orp;$('pause').checked=S.pause;
 const hasTTS='speechSynthesis' in window&&typeof SpeechSynthesisUtterance!=='undefined';
-let spk=0,vk=17,vw=0,vt=0,vrate=0;
+let spk=0,vk=17,vw=0,vt=0,voiceRunTimer=0;
 function mkUtt(a,my){
   const offs=[];let b=a,txt='';
-  while(b<words.length&&b-a<45){offs.push(txt?txt.length+1:0);txt+=(txt?' ':'')+words[b];b++;if(END.test(words[b-1])&&(txt.length>=110||pb.has(b)))break}
+  while(b<words.length&&b-a<30){
+    offs.push(txt?txt.length+1:0);
+    txt+=(txt?' ':'')+words[b];b++;
+    if(END.test(words[b-1])&&(txt.length>=90||pb.has(b)))break;
+  }
   const u=new SpeechSynthesisUtterance(txt),vo=speechSynthesis.getVoices().find(v=>v.name===S.vname);
   if(vo){u.voice=vo;u.lang=vo.lang}else u.lang='ru-RU';
-  const n=b-a,ch=txt.length,al=txt.replace(/[^\p{L}\p{N}]/gu,'').length/n,w=Math.max(.9,Math.min(1.12,Math.pow(al/6.5,.5)));
-  let r=Math.max(.6,Math.min(3,S.vfloat?ch/(vk*(n*60/S.vwpm*w)):S.vwpm/160));
-  if(S.vfloat&&vrate)r=Math.max(vrate*.97,Math.min(vrate*1.03,r));
-  vrate=r;u.rate=r;u.pitch=S.pitch;
-  return{u,a,b,n,ch,offs,my,t0:0,seen:false,iv:0,next:null};
+  const n=b-a,ch=txt.length,al=txt.replace(/[^\p{L}\p{N}]/gu,'').length/Math.max(1,n);
+  const wordFactor=Math.max(.94,Math.min(1.08,Math.sqrt(al/6.5)));
+  const calibrated=Math.max(9,Math.min(28,vk));
+  const rate=S.vfloat?ch/(calibrated*(n*60/S.vwpm*wordFactor)):S.vwpm/160;
+  u.rate=Math.max(.6,Math.min(3,rate));
+  u.pitch=S.pitch;
+  return{u,a,b,n,ch,offs,my,t0:0,seen:false,iv:0};
 }
 function arm(it){
   const u=it.u;
@@ -662,35 +668,57 @@ function arm(it){
   u.onstart=()=>{
     if(it.my!==spk)return;
     it.t0=performance.now();
-    it.iv=setInterval(()=>{if(it.my!==spk){clearInterval(it.iv);return}if(it.seen)return;const dt=performance.now()-it.t0-600;if(dt>0)mv(at(Math.floor(dt/1000*vk*u.rate)))},120);
-    if(it.b<words.length&&!it.next){it.next=mkUtt(it.b,it.my);arm(it.next);speechSynthesis.speak(it.next.u)}
+    it.iv=setInterval(()=>{
+      if(it.my!==spk){clearInterval(it.iv);return}
+      if(it.seen)return;
+      const dt=performance.now()-it.t0-500;
+      if(dt>0)mv(at(Math.floor(dt/1000*Math.max(9,Math.min(28,vk))*u.rate)));
+    },120);
   };
-  u.onboundary=ev=>{it.seen=true;if(ev.name&&ev.name!=='word')return;mv(at(ev.charIndex))};
+  u.onboundary=ev=>{
+    if(it.my!==spk)return;
+    if(ev.name&&ev.name!=='word')return;
+    it.seen=true;mv(at(ev.charIndex));
+  };
   u.onend=()=>{
-    clearInterval(it.iv);if(it.my!==spk)return;
-    const el=it.t0?(performance.now()-it.t0)/1000:0;
-    if(el>.4){vk=.5*vk+.5*(it.ch/el/u.rate);vw+=it.n;vt+=el;$('avg').textContent=L('ср.')+' '+Math.round(vw/vt*60)+' '+L('сл/мин')}
+    clearInterval(it.iv);
+    if(it.my!==spk||!playing)return;
+    const elapsed=it.t0?(performance.now()-it.t0)/1000:0;
+    if(elapsed>.5&&it.ch>0){
+      const sample=it.ch/elapsed/u.rate;
+      if(Number.isFinite(sample)&&sample>=9&&sample<=28)vk=vk*.8+sample*.2;
+      vw+=it.n;vt+=elapsed;
+      $('avg').textContent=L('ср.')+' '+Math.round(vw/vt*60)+' '+L('сл/мин');
+    }
     i=it.b;
     if(i>=words.length){stop();upd();return}
     show();
-    if(!it.next){const nx=mkUtt(i,it.my);it.next=nx;arm(nx);speechSynthesis.speak(nx.u)}
+    const next=mkUtt(i,it.my);arm(next);
+    voiceRunTimer=setTimeout(()=>{
+      if(it.my===spk&&playing)try{speechSynthesis.speak(next.u)}catch(e){}
+    },40);
   };
-  u.onerror=ev=>{clearInterval(it.iv);if(it.my===spk){stop();$('msg').textContent=L('Озвучка недоступна')+': '+(ev.error||L('ошибка'))}};
+  u.onerror=ev=>{
+    clearInterval(it.iv);
+    if(it.my===spk&&playing){stop();$('msg').textContent=L('Озвучка недоступна')+': '+(ev.error||L('ошибка'))}
+  };
 }
 let vrT=0;
 function voiceRefresh(){
   if(!(playing&&S.voice&&hasTTS))return;
   clearTimeout(vrT);
-  vrT=setTimeout(()=>{if(playing&&S.voice&&hasTTS){vrate=0;speakStep()}},250);
+  vrT=setTimeout(()=>{if(playing&&S.voice&&hasTTS)speakStep()},180);
 }
 function speakStep(){
   if(!playing)return;
   if(i>=words.length){stop();return}
-  const my=++spk;vrate=0;
-  const it=mkUtt(i,my);arm(it);
-  show();
+  clearTimeout(voiceRunTimer);
+  const my=++spk;
   try{speechSynthesis.cancel()}catch(e){}
-  speechSynthesis.speak(it.u);
+  const it=mkUtt(i,my);arm(it);show();
+  voiceRunTimer=setTimeout(()=>{
+    if(my===spk&&playing)try{speechSynthesis.speak(it.u)}catch(e){}
+  },100);
 }
 if(!hasTTS){$('vhint').textContent=L('Озвучка недоступна в этом окне. Откройте страницу в обычном браузере (Safari или Chrome).');$('voice').disabled=true;$('vname').disabled=true}
 const GN=['Русский','Українська','English (US)','Другие языки (по алфавиту)'];
