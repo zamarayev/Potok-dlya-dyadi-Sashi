@@ -868,8 +868,8 @@ async function openById(id,quiet){
   if(!quiet){$('lib').open=false;$('msg').textContent=L('Открыто')+': '+m.title+(pos>0?' · '+L('продолжаю с')+' '+Math.round(pos/words.length*100)+'%':'');window.scrollTo({top:0,behavior:'smooth'})}if(!quiet&&pk&&S.chars)pkSay('О, дядь Саша! Знову за читання? Ну, я готовий!');
 }
 async function renderList(){
-  const L=$('lib'),box=$('blist');
-  L.hidden=false;box.textContent='';
+  const lib=$('lib'),box=$('blist');
+  lib.hidden=false;box.textContent='';
   if(!db){const p=document.createElement('p');p.className='hint';p.textContent=L('Пока здесь пусто. Нажмите «Открыть книгу», чтобы добавить книгу.');box.appendChild(p);return}
   const all=(await dbAll()).sort((a,b)=>b.ts-a.ts);
   if(!all.length){const p=document.createElement('p');p.className='hint';p.textContent=L('Пока здесь пусто. Нажмите «Открыть книгу», чтобы добавить книгу.');box.appendChild(p);return}
