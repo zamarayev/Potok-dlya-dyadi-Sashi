@@ -81,7 +81,9 @@ textarea{width:100%;height:140px;background:var(--bg);color:var(--fg);border:1px
 .dock{position:sticky;bottom:0;margin:16px -16px 0;padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px));background:var(--bg);background:color-mix(in srgb,var(--bg) 88%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-top:1px solid var(--line);z-index:5}
 .tr{display:flex;gap:8px}
 .tr button:not(.main){min-width:62px;padding:0 8px}#vbtn{min-width:46px!important}#vbtn.on{background:var(--acc);border-color:var(--acc);color:#fff}
-.wr{display:flex;align-items:center;gap:12px;margin-top:8px;font-size:13px;color:var(--mut)}
+.wr{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:13px;color:var(--mut)}
+.wr input[type=range]{flex:1;min-width:0}
+.wpm-step{width:36px;min-width:36px;height:36px;padding:0;border-radius:11px;font-size:19px;line-height:1}
 .wr b{color:var(--fg);font-weight:600;white-space:nowrap;min-width:86px;text-align:right;font-variant-numeric:tabular-nums}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 
@@ -299,7 +301,7 @@ button:disabled{opacity:.4}
 <input type="file" id="fi" accept=".txt,.epub,.fb2,.zip,.html,.htm,.docx,.pdf" hidden>
 <div class="dock">
 <div class="tr"><button id="back" aria-label="Назад на 10 слов">⏪ 10</button><button class="main" id="play">▶ Читать</button><button id="fwd" aria-label="Вперёд на 10 слов">10 ⏩</button><button id="vbtn" aria-pressed="false" aria-label="Читать вслух">🔊</button></div>
-<div class="wr"><span>Скорость</span><input type="range" id="wpm" min="100" max="1000" step="5" aria-label="Скорость, слов в минуту"><b><span id="wv"></span> сл/мин</b></div>
+<div class="wr"><span>Скорость</span><button type="button" class="wpm-step" id="wpmDown" aria-label="Уменьшить скорость на 5">−</button><input type="range" id="wpm" min="80" max="1000" step="5" aria-label="Скорость, слов в минуту"><button type="button" class="wpm-step" id="wpmUp" aria-label="Увеличить скорость на 5">+</button><b><span id="wv"></span> сл/мин</b></div>
 </div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
@@ -311,6 +313,8 @@ const TR={"Зайчик для дяди Саши":["Зайчик для дядь
 function L(s){if(LANG==='ru')return s;const r=TR[s];return r?r[LANG==='uk'?0:1]:s}
 const SAMPLES={"ru": "Чтение — это не только движение глаз по строке. Глаз прыгает от слова к слову, и каждая остановка занимает долю секунды. Если показывать слова по одному в одном и том же месте, глазам не нужно двигаться вовсе, и скорость можно поднять. Попробуй менять скорость, количество слов за раз и шрифт: где‑то здесь находится твой комфортный режим. Главное — чтобы смысл успевал складываться в голове.", "uk": "Читання — це не лише рух очей по рядку. Око стрибає від слова до слова, і кожна зупинка займає частку секунди. Якщо показувати слова по одному в одному й тому самому місці, очам не треба рухатися зовсім, і швидкість можна підняти. Спробуй змінювати швидкість, кількість слів за раз і шрифт: десь тут ховається твій зручний режим. Головне — щоб зміст устигав складатися в голові.", "en": "Reading is not only about moving your eyes along a line. The eye jumps from word to word, and every stop takes a fraction of a second. If words appear one at a time in the same place, your eyes do not have to move at all, and the speed can go up. Try changing the speed, the number of words at a time and the font: your comfortable mode is somewhere here. What matters is that the meaning has time to form in your head."};
 let S={wpm:300,n:1,size:48,font:"Literata,Georgia,serif",orp:true,pause:true,theme:'auto',mode:'rsvp',bio:false,align:'center',voice:false,vname:'',vwpm:200,pitch:1,vfloat:true,bgvoice:true,lockTitle:false,lang:'auto',autoVoice:true,vpref:{},style:'classic',otheme:'mint',chars:true};
+S.wpm=Math.max(80,Math.min(1000,Math.round((Number(S.wpm)||300)/5)*5));
+S.vwpm=Math.max(80,Math.min(450,Math.round((Number(S.vwpm)||200)/5)*5));
 try{Object.assign(S,JSON.parse(localStorage.getItem('flow-s')||'{}'))}catch(e){}
 let words=[],i=0,playing=false,tm=null,txt='';
 try{txt=localStorage.getItem('flow-t')||''}catch(e){}
@@ -429,7 +433,10 @@ document.addEventListener('pointerup',seekEnd);
 document.addEventListener('pointercancel',seekEnd);
 sk.addEventListener('change',seekEnd);
 sk.oninput=()=>{seekStart();seekV=+sk.value;cancelAnimationFrame(seekRaf);seekRaf=requestAnimationFrame(()=>{i=seekV;show()})};
-$('wpm').oninput=e=>{const v=+e.target.value;if(S.voice&&hasTTS)S.vwpm=v;else S.wpm=v;$('wv').textContent=v;save();upd();voiceRefresh()};
+function setWpm(v){const voice=S.voice&&hasTTS;v=Math.max(80,Math.min(voice?450:1000,Math.round(v/5)*5));if(voice)S.vwpm=v;else S.wpm=v;$('wpm').value=v;$('wv').textContent=v;save();upd();voiceRefresh()}
+$('wpm').oninput=e=>setWpm(+e.target.value);
+$('wpmDown').onclick=()=>setWpm((S.voice&&hasTTS?S.vwpm:S.wpm)-5);
+$('wpmUp').onclick=()=>setWpm((S.voice&&hasTTS?S.vwpm:S.wpm)+5);
 $('size').oninput=e=>{S.size=+e.target.value;$('sv').textContent=S.size;save();show()};
 $('font').onchange=e=>{S.font=e.target.value;save();show()};
 $('theme').onchange=e=>{if(S.style==='orb')S.otheme=e.target.value;else S.theme=e.target.value;save();applyTheme()};
@@ -710,7 +717,7 @@ $('pitch').value=S.pitch;$('pv').textContent=S.pitch.toFixed(2);
 $('pitch').oninput=e=>{S.pitch=+e.target.value;$('pv').textContent=S.pitch.toFixed(2);save();voiceRefresh()};
 $('vname').onchange=e=>{S.vname=e.target.value;save();try{const vv=speechSynthesis.getVoices().find(x=>x.name===S.vname);if(vv){S.vpref=S.vpref||{};S.vpref[vcode(vv)]=vv.name;save()}}catch(e){}voiceRefresh()};
 function syncVoice(){if(!S.voice)$('avg').textContent='';$('voice').checked=S.voice;$('vbtn').classList.toggle('on',S.voice);$('vbtn').setAttribute('aria-pressed',String(S.voice))}
-function syncWpm(){const v=S.voice&&hasTTS,sl=$('wpm');sl.max=v?450:1000;sl.value=v?S.vwpm:S.wpm;$('wv').textContent=sl.value}
+function syncWpm(){const v=S.voice&&hasTTS,sl=$('wpm');sl.min=80;sl.max=v?450:1000;sl.step=5;sl.value=v?S.vwpm:S.wpm;$('wv').textContent=sl.value;$('wpmDown').disabled=+sl.value<=80;$('wpmUp').disabled=+sl.value>=(v?450:1000)}
 function setVoice(v){const was=playing;if(was)stop();S.voice=v;save();syncVoice();syncWpm();if(was)play()}
 $('voice').onchange=e=>setVoice(e.target.checked);
 $('vbtn').onclick=()=>{if(!hasTTS){const c=$('vcard');c.open=true;c.scrollIntoView({behavior:'smooth',block:'center'});return}setVoice(!S.voice)};
