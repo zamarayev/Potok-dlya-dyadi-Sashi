@@ -1,0 +1,16 @@
+{
+  "id": "./",
+  "name": "Поток для дяди Саши",
+  "short_name": "Поток Саши",
+  "description": "Персональная читалка с зайчиком, который поддерживает дядю Сашу во время чтения",
+  "lang": "ru",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f1efeb",
+  "theme_color": "#b0614c",
+  "icons": [
+    {"src":"./icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any"}
+  ]
+}
