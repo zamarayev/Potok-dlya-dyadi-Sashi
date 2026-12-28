@@ -667,11 +667,15 @@ function mkUtt(a,my){
   if(vo){u.voice=vo;u.lang=vo.lang}else u.lang='ru-RU';
   const n=b-a,ch=txt.length,al=txt.replace(/[^\p{L}\p{N}]/gu,'').length/Math.max(1,n);
   const wordFactor=Math.max(.94,Math.min(1.08,Math.sqrt(al/6.5)));
-  // Keep the selected pace responsive: never carry a moving calibration
-  // between phrases, and cap fast speech at a reliably intelligible ceiling.
-  const targetWpm=Math.min(S.vwpm,175);
-  const rate=S.vfloat?ch/(17*(n*60/targetWpm*wordFactor)):targetWpm/160;
-  u.rate=Math.max(.6,Math.min(1.35,rate));
+  // Adaptive mode varies phrase timing by word length. Fixed mode uses
+  // only the selected speed, with no adaptive correction or hidden 175 WPM cap.
+  const targetWpm=S.vwpm;
+  if(S.vfloat){
+    const adaptiveRate=ch/(17*(n*60/Math.min(targetWpm,175)*wordFactor));
+    u.rate=Math.max(.6,Math.min(1.35,adaptiveRate));
+  }else{
+    u.rate=Math.max(.5,Math.min(2.8125,targetWpm/160));
+  }
   u.pitch=S.pitch;
   return{u,a,b,n,ch,offs,my,t0:0,seen:false,iv:0};
 }
