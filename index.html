@@ -433,7 +433,7 @@ document.addEventListener('pointerup',seekEnd);
 document.addEventListener('pointercancel',seekEnd);
 sk.addEventListener('change',seekEnd);
 sk.oninput=()=>{seekStart();seekV=+sk.value;cancelAnimationFrame(seekRaf);seekRaf=requestAnimationFrame(()=>{i=seekV;show()})};
-function setWpm(v){const voice=S.voice&&hasTTS;v=Math.max(80,Math.min(voice?450:1000,Math.round(v/5)*5));if(voice)S.vwpm=v;else S.wpm=v;$('wpm').value=v;$('wv').textContent=v;save();upd();voiceRefresh()}
+function setWpm(v){const voice=S.voice&&hasTTS,max=voice?450:1000;v=Math.max(80,Math.min(max,Math.round(v/5)*5));if(voice)S.vwpm=v;else S.wpm=v;$('wpm').value=v;$('wv').textContent=v;$('wpmDown').disabled=v<=80;$('wpmUp').disabled=v>=max;save();upd();voiceRefresh()}
 $('wpm').oninput=e=>setWpm(+e.target.value);
 $('wpmDown').onclick=()=>setWpm((S.voice&&hasTTS?S.vwpm:S.wpm)-5);
 $('wpmUp').onclick=()=>setWpm((S.voice&&hasTTS?S.vwpm:S.wpm)+5);
