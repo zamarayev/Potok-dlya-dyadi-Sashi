@@ -651,7 +651,7 @@ function mkUtt(a,my){
   if(vo){u.voice=vo;u.lang=vo.lang}else u.lang='ru-RU';
   const n=b-a,ch=txt.length,al=txt.replace(/[^\p{L}\p{N}]/gu,'').length/n,w=Math.max(.9,Math.min(1.12,Math.pow(al/6.5,.5)));
   let r=Math.max(.6,Math.min(3,S.vfloat?ch/(vk*(n*60/S.vwpm*w)):S.vwpm/160));
-  if(S.vfloat&&vrate)r=Math.max(vrate*.88,Math.min(vrate*1.12,r));
+  if(S.vfloat&&vrate)r=Math.max(vrate*.97,Math.min(vrate*1.03,r));
   vrate=r;u.rate=r;u.pitch=S.pitch;
   return{u,a,b,n,ch,offs,my,t0:0,seen:false,iv:0,next:null};
 }
