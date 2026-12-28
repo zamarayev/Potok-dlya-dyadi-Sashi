@@ -844,7 +844,7 @@ function pkHead(u){
 }
 function buildPk(){
   const el=document.createElement('div');el.id='pk';el.className='pk p-curious';
-  el.innerHTML=`<div class="pk-say"></div><div class="pk-win">${pkHead('m')}</div><div class="pk-sign">🥕 ${L('Перерыв на морковку')}</div><svg class="pk-carrot" viewBox="0 0 44 24" width="40" height="22" aria-hidden="true"><path d="M4 12L34 5Q40 12 34 19Z" fill="#f4983c" stroke="${K}" stroke-width="2" stroke-linejoin="round"/><path d="M34 12L43 6M34 12L44 12M34 12L42 18" fill="none" stroke="#5aa05a" stroke-width="3" stroke-linecap="round"/><path d="M12 12h6M21 9.5h5M21 14.5h5" stroke="#d9772a" stroke-width="1.5" stroke-linecap="round"/></svg><svg class="pk-book" viewBox="0 0 56 30" width="46" height="25" aria-hidden="true"><path d="M1 7Q15 2 28 8V27Q15 22 1 27Z" fill="#fff" stroke="${K}" stroke-width="2.4" stroke-linejoin="round"/><path d="M55 7Q41 2 28 8V27Q41 22 55 27Z" fill="#fff" stroke="${K}" stroke-width="2.4" stroke-linejoin="round"/><path d="M6 12Q14 10 22 13M6 17Q14 15 22 18M34 13Q42 10 50 12M34 18Q42 15 50 17" stroke="#b9bec6" stroke-width="1.4" fill="none" stroke-linecap="round"/><path d="M0 26Q14 21 28 27Q42 21 56 26V29Q42 25 28 30Q14 25 0 29Z" style="fill:var(--acc)" stroke="${K}" stroke-width="2" stroke-linejoin="round"/></svg><svg class="pk-paws" viewBox="0 0 100 22" width="84" height="18.5" aria-hidden="true"><g fill="url(#gfm)" stroke="${K}" stroke-width="2.8"><ellipse cx="21" cy="11" rx="10" ry="7.5"/><ellipse cx="79" cy="11" rx="10" ry="7.5"/></g><path d="M17 12v4M21 12v4.5M25 12v4M75 12v4M79 12v4.5M83 12v4" stroke="${K}" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg>`;
+  el.innerHTML=`<div class="pk-say"></div><div class="pk-win">${pkHead('m')}</div><svg class="pk-book" viewBox="0 0 56 30" width="46" height="25" aria-hidden="true"><path d="M1 7Q15 2 28 8V27Q15 22 1 27Z" fill="#fff" stroke="${K}" stroke-width="2.4" stroke-linejoin="round"/><path d="M55 7Q41 2 28 8V27Q41 22 55 27Z" fill="#fff" stroke="${K}" stroke-width="2.4" stroke-linejoin="round"/><path d="M6 12Q14 10 22 13M6 17Q14 15 22 18M34 13Q42 10 50 12M34 18Q42 15 50 17" stroke="#b9bec6" stroke-width="1.4" fill="none" stroke-linecap="round"/><path d="M0 26Q14 21 28 27Q42 21 56 26V29Q42 25 28 30Q14 25 0 29Z" style="fill:var(--acc)" stroke="${K}" stroke-width="2" stroke-linejoin="round"/></svg>`;
   document.body.appendChild(el);
   el.querySelector('.pk-win').onclick=pkTap;
   return el;
@@ -868,15 +868,12 @@ function hearts(k){
   }
 }
 function pkScenario(){
-  const names=['dizzy','sign','love','giggle','munch','boo','wink'].filter(n=>n!==lastScn),n=names[Math.floor(Math.random()*names.length)];
+  const names=['dizzy','love','giggle','munch','boo','wink'].filter(n=>n!==lastScn),n=names[Math.floor(Math.random()*names.length)];
   lastScn=n;scnBusy=true;
   const free=ms=>setTimeout(()=>{scnBusy=false},ms);
   if(n==='dizzy'){
     pk.classList.add('dz');pkSay('Ой-йой… у мене все закрутилося!',3000);
     setTimeout(()=>{pk.classList.remove('dz');pkSay('Фух! Уже краще. Але більше так не робимо, га? ♡',2800)},3000);free(5800);
-  }else if(n==='sign'){
-    pk.classList.add('sign');
-    setTimeout(()=>{pk.classList.remove('sign');setTimeout(()=>pkSay('Я вернувся! Скучали?',2600),650)},3800);free(7200);
   }else if(n==='love'){
     pk.classList.add('hap');hearts(7);pkSay('Ладно-ладно… тримайте обіймашки!',3200);
     setTimeout(()=>pk.classList.remove('hap'),2800);free(3400);
@@ -1275,7 +1272,7 @@ function applyLang(){
   thFor='';fillThemes();
   if(hasTTS)fillVoices();
   $('play').innerHTML=(playing?IC.pause:IC.play)+'<span>'+L(playing?'Пауза':'Читать')+'</span>';
-  if(typeof pk!=='undefined'&&pk){const sg=pk.querySelector('.pk-sign');if(sg)sg.textContent='🥕 '+L('Перерыв на морковку')}
+  
   renderList();show();upd();autoVoice();
 }
 function detectLang(txt){
