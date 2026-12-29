@@ -597,9 +597,24 @@ async function importOpdsBook(book,button){
   const status=$('opdsmsg');button.disabled=true;
   try{
     status.textContent='Получаю архив книги «'+book.title+'»…';
-    const response=await fetch('/api/opds',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'download',url:book.fileUrl})});
-    if(!response.ok){let data={};try{data=await response.json()}catch(e){}throw new Error(data.error||'Ошибка загрузки архива.')}
-    const buf=await response.arrayBuffer();
+    const parts=[];let offset=0,totalSize=null,done=false;
+    while(!done){
+      status.textContent='Загружаю архив книги… '+(totalSize?Math.round(offset/totalSize*100)+'%':'');
+      const response=await fetch('/api/opds',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'download',url:book.fileUrl,start:offset,end:offset+2*1024*1024-1})});
+      if(!response.ok){let data={};try{data=await response.json()}catch(e){}throw new Error(data.error||'Ошибка загрузки архива.')}
+      const part=new Uint8Array(await response.arrayBuffer());
+      if(!part.length)throw new Error('Источник вернул пустую часть архива.');
+      const start=Number(response.headers.get('X-File-Start')||offset);
+      if(start!==offset)throw new Error('Нарушен порядок частей архива.');
+      parts.push(part);offset+=part.length;
+      const size=response.headers.get('X-File-Size');if(size!==null)totalSize=Number(size);
+      done=response.headers.get('X-File-Done')==='true';
+      if(totalSize!==null&&offset>totalSize)throw new Error('Размер архива не совпадает с ответом источника.');
+      if(!done&&part.length<2*1024*1024)throw new Error('Загрузка архива оборвалась до конца файла.');
+      if(offset>20*1024*1024)throw new Error('Архив превышает лимит 20 МБ.');
+    }
+    if(totalSize!==null&&offset!==totalSize)throw new Error('Архив получен не полностью.');
+    const buf=new Uint8Array(offset);let cursor=0;for(const part of parts){buf.set(part,cursor);cursor+=part.length}
     if(typeof JSZip==='undefined')throw new Error('Библиотека распаковки не загрузилась.');
     status.textContent='Распаковываю FB2…';
     const zip=await JSZip.loadAsync(buf);
