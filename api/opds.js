@@ -64,7 +64,37 @@ function parseFeed(xml) {
       fileUrl:file?file.attrs.href:null
     };
   }).filter(b=>b.id&&b.title);
-  const navigation=links.filter(l=>l.attrs.href&&!(l.attrs.rel||"").split(/\s+/).some(r=>["self","next","search"].includes(r))).map(l=>({rel:l.attrs.rel||"",href:l.attrs.href,title:l.attrs.title||l.attrs.href,type:l.attrs.type||""}));
+  // OPDS navigation feeds place section links inside <entry>, not only
+  // as top-level <feed><link> elements. Treat those entries as navigation,
+  // never as downloadable books.
+  const entryNavigation=[];
+  const navigationEntryKeys=new Set();
+  for(const entry of entries){
+    const entryLinks=children(entry,"link");
+    const navLink=entryLinks.find(l=>{
+      const rel=(l.attrs.rel||"").split(/\s+/);
+      const type=l.attrs.type||"";
+      return rel.includes("subsection")||/profile=opds-catalog\s*;\s*kind=navigation/i.test(type);
+    });
+    if(navLink&&navLink.attrs.href){
+      navigationEntryKeys.add(entry);
+      entryNavigation.push({rel:navLink.attrs.rel||"subsection",href:navLink.attrs.href,title:value(entry,"title")||navLink.attrs.title||navLink.attrs.href,type:navLink.attrs.type||""});
+    }
+  }
+  const books=entries.filter(entry=>!navigationEntryKeys.has(entry)).map(entry=>{
+    const entryLinks=children(entry,"link");
+    const file=entryLinks.find(l=>/application\/fb2\+zip/i.test(l.attrs.type||"")&&l.attrs.href);
+    const authors=children(entry,"author").map(a=>value(a,"name")).filter(Boolean);
+    return {
+      id:value(entry,"id"),
+      title:value(entry,"title")||"Без названия",
+      author:authors.join(", "),
+      language:value(entry,"language"),
+      summary:value(entry,"summary").replace(/<[^>]*>/g," ").replace(/\s+/g," ").trim().slice(0,500),
+      fileUrl:file?file.attrs.href:null
+    };
+  }).filter(b=>b.id&&b.title);
+  const navigation=links.filter(l=>l.attrs.href&&!(l.attrs.rel||"").split(/\s+/).some(r=>["self","next","search"].includes(r))).map(l=>({rel:l.attrs.rel||"",href:l.attrs.href,title:l.attrs.title||l.attrs.href,type:l.attrs.type||""})).concat(entryNavigation);
   return {title:value(feed,"title")||"Каталог LitLib",updated:value(feed,"updated"),books,nextUrl:next?.attrs.href||null,searchUrl:search?.attrs.href||null,searchType:search?.attrs.type||"",navigation};
 }
 async function fetchLimited(url,maxBytes,accept,range) {
