@@ -102,7 +102,7 @@ module.exports=async function handler(req,res){
     if(!/zip|octet-stream|fb2/i.test(result.type))throw new Error("Источник не вернул архив FB2.ZIP.");
     let total=null,actualStart=start,actualEnd=start+result.bytes.length-1;
     if(result.contentRange){
-      const match=result.contentRange.match(/^bytes (\\d+)-(\\d+)\\/(\\d+)$/i);
+      const match=result.contentRange.match(/^bytes ([0-9]+)-([0-9]+)[/]([0-9]+)$/i);
       if(!match)throw new Error("Источник вернул некорректный диапазон файла.");
       actualStart=Number(match[1]);actualEnd=Number(match[2]);total=Number(match[3]);
       if(actualStart!==start||actualEnd-actualStart+1!==result.bytes.length)throw new Error("Получен неполный фрагмент архива.");
