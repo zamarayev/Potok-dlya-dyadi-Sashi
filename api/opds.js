@@ -71,7 +71,7 @@ async function fetchLimited(url,maxBytes,accept,range) {
     const loc=response.headers.get("location");if(!loc)break;
     const next=new URL(loc,u);
     if(next.protocol!=="https:"||next.hostname!==CATALOG_HOST)throw new Error("Каталог перенаправил на другой сайт; переход остановлен.");
-    u=next;response=await fetch(u,{redirect:"manual",signal:AbortSignal.timeout(TIMEOUT_MS),headers:accept?{Accept:accept}:{}});
+    u=next;response=await fetch(u,{redirect:"manual",signal:AbortSignal.timeout(TIMEOUT_MS),headers:{...(accept?{Accept:accept}:{}),...(range?{Range:range}:{})}});
   }
   if(!response.ok)throw new Error("Litlib вернул HTTP "+response.status+".");
   const reader=response.body?.getReader?.();let chunks=[],size=0;
