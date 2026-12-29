@@ -51,19 +51,6 @@ function parseFeed(xml) {
   const links=children(feed,"link");
   const next=links.find(l=>(l.attrs.rel||"").split(/\s+/).includes("next"));
   const search=links.find(l=>(l.attrs.rel||"").split(/\s+/).includes("search"));
-  const books=entries.map(entry=>{
-    const links=children(entry,"link");
-    const file=links.find(l=>/application\/fb2\+zip/i.test(l.attrs.type||"")&&l.attrs.href);
-    const authors=children(entry,"author").map(a=>value(a,"name")).filter(Boolean);
-    return {
-      id:value(entry,"id"),
-      title:value(entry,"title")||"Без названия",
-      author:authors.join(", "),
-      language:value(entry,"language"),
-      summary:value(entry,"summary").replace(/<[^>]*>/g," ").replace(/\s+/g," ").trim().slice(0,500),
-      fileUrl:file?file.attrs.href:null
-    };
-  }).filter(b=>b.id&&b.title);
   // OPDS navigation feeds place section links inside <entry>, not only
   // as top-level <feed><link> elements. Treat those entries as navigation,
   // never as downloadable books.
