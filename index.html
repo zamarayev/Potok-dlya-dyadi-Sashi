@@ -488,6 +488,70 @@ function applyTheme(){
 $('load').onclick=()=>{stop();const t=$('txt').value.trim();if(t)openParsed('txt|'+t.length+'|'+t.slice(0,40),L('Свой текст')+': '+t.slice(0,28)+'…',[{t:L('Текст'),text:t}]);else{setText(sampleText());usingSample=true}};
 $('addbook-open').onclick=()=>{const panel=$('addbook');panel.open=true;panel.scrollIntoView({behavior:'smooth',block:'center'});};
 
+let bookSearchResults=[];
+$('booksearch').onclick=searchBooks;
+$('searchauthor').addEventListener('keydown',e=>{if(e.key==='Enter')searchBooks()});
+$('searchtitle').addEventListener('keydown',e=>{if(e.key==='Enter')searchBooks()});
+async function searchBooks(){
+  const author=$('searchauthor').value.trim(),title=$('searchtitle').value.trim();
+  const status=$('searchmsg'),list=$('searchresults'),button=$('booksearch');
+  if(!author&&!title){status.textContent='Укажи автора или название книги.';return}
+  button.disabled=true;list.textContent='';status.textContent='Ищу в нескольких каталогах и сервисах чтения…';
+  try{
+    const response=await fetch('/api/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({author,title})});
+    const data=await response.json();if(!response.ok)throw new Error(data.error||'Не удалось выполнить поиск.');
+    bookSearchResults=Array.isArray(data.results)?data.results:[];
+    const good=(data.sources||[]).filter(s=>s.ok),bad=(data.sources||[]).filter(s=>!s.ok);
+    status.textContent='Найдено вариантов: '+bookSearchResults.length+'. Источники ответили: '+good.length+' из '+(data.sources||[]).length+'.'+(bad.length?' Не ответили: '+bad.map(s=>s.name).join(', ')+'.':'');
+    if(!bookSearchResults.length){
+      const empty=document.createElement('p');empty.className='hint';empty.textContent='Совпадений пока нет. Попробуй другое написание названия или автора.';list.append(empty);
+    }
+    bookSearchResults.forEach((book,index)=>{
+      const row=document.createElement('div');row.className='card';row.style.marginTop='8px';
+      const name=document.createElement('b');name.textContent=book.title;row.append(name);
+      const meta=document.createElement('p');meta.className='hint';meta.textContent=[book.author,book.year,book.source].filter(Boolean).join(' · ');row.append(meta);
+      if(book.description){const desc=document.createElement('p');desc.className='hint';desc.textContent=book.description;row.append(desc)}
+      const note=document.createElement('p');note.className='hint';
+      note.textContent=book.accessNote||'Доступность полного текста не подтверждена.';row.append(note);
+      if(book.downloadUrl){
+        const get=document.createElement('button');get.className='main';get.type='button';get.style.width='100%';get.textContent='Скачать полностью на книжную полку'+(book.downloadFormat?' ('+book.downloadFormat+')':'');
+        get.onclick=()=>downloadSearchBook(book,get);row.append(get);
+      }else if(book.kind==='full'){
+        const info=document.createElement('p');info.className='hint';info.textContent='Полный просмотр отмечен источником, но прямой файл для импорта не предоставлен.';row.append(info);
+      }
+      const read=book.readUrl||book.recordUrl;
+      if(read){
+        const link=document.createElement('a');link.href=read;link.target='_blank';link.rel='noopener noreferrer';link.textContent=book.kind==='preview'?'Открыть ознакомительный просмотр':'Открыть источник для чтения';link.style.display='block';link.style.marginTop='8px';row.append(link);
+      }
+      if(book.recordUrl&&book.readUrl&&book.recordUrl!==book.readUrl){
+        const source=document.createElement('a');source.href=book.recordUrl;source.target='_blank';source.rel='noopener noreferrer';source.textContent='Карточка книги';source.style.display='block';source.style.marginTop='6px';row.append(source);
+      }
+      list.append(row);
+    });
+  }catch(error){status.textContent='Поиск не выполнен: '+error.message}
+  finally{button.disabled=false}
+}
+async function downloadSearchBook(book,button){
+  const status=$('searchmsg');button.disabled=true;
+  try{
+    status.textContent='Скачиваю полный файл из '+book.source+'…';
+    const response=await fetch('/api/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'download',url:book.downloadUrl})});
+    if(!response.ok){let d={};try{d=await response.json()}catch(e){}throw new Error(d.error||'Не удалось скачать файл.')}
+    const buf=await response.arrayBuffer();if(!buf.byteLength)throw new Error('Источник вернул пустой файл.');
+    status.textContent='Проверяю файл и готовлю книгу…';
+    let chapters=[];
+    const format=(book.downloadFormat||'').toUpperCase();
+    if(format==='EPUB'||(new Uint8Array(buf.slice(0,4))[0]===0x50&&new Uint8Array(buf.slice(0,4))[1]===0x4b))chapters=await epub(buf);
+    else if(format==='HTML'||(response.headers.get('content-type')||'').includes('text/html'))chapters=[{t:'Текст',text:htmlBlocks(new DOMParser().parseFromString(dec(buf),'text/html')).join('\n')}];
+    else chapters=[{t:'Текст',text:dec(buf)}];
+    if(!chapters.length||chapters.every(ch=>!String(ch.text||'').trim()))throw new Error('В файле не найден читаемый текст.');
+    await openParsed('search|'+book.id,book.title,chapters);
+    status.textContent='Готово: «'+book.title+'» полностью добавлена на книжную полку ('+chapters.length+' разделов).';
+    $('msg').textContent='Открыто: '+book.title+' · разделов: '+chapters.length;
+  }catch(error){status.textContent='Не удалось добавить книгу: '+error.message}
+  finally{button.disabled=false}
+}
+
 $('shelf').onclick=async()=>{const lib=$('lib');await renderList();lib.open=!lib.open;if(lib.open)requestAnimationFrame(()=>lib.scrollIntoView({behavior:'smooth',block:'nearest'}));};
 function mk(k){const s=document.createElement('span'),w=words[k];
   s.textContent=w;
