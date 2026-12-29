@@ -534,23 +534,37 @@ async function searchBooks(){
 async function downloadSearchBook(book,button){
   const status=$('searchmsg');button.disabled=true;
   try{
-    status.textContent='Скачиваю полный файл из '+book.source+'…';
-    const response=await fetch('/api/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'download',url:book.downloadUrl})});
-    if(!response.ok){let d={};try{d=await response.json()}catch(e){}throw new Error(d.error||'Не удалось скачать файл.')}
-    const buf=await response.arrayBuffer();if(!buf.byteLength)throw new Error('Источник вернул пустой файл.');
+    status.textContent='Скачиваю полную книгу «'+book.title+'»…';
+    const parts=[];let offset=0,totalSize=null,done=false;
+    while(!done){
+      const response=await fetch('/api/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'download',url:book.downloadUrl,start:offset,end:offset+2*1024*1024-1})});
+      if(!response.ok){let d={};try{d=await response.json()}catch(e){}throw new Error(d.error||'Не удалось скачать файл.')}
+      const part=new Uint8Array(await response.arrayBuffer());if(!part.length)throw new Error('Источник вернул пустую часть файла.');
+      const actualStart=Number(response.headers.get('X-File-Start')||offset);if(actualStart!==offset)throw new Error('Нарушен порядок частей файла.');
+      parts.push(part);offset+=part.length;
+      const size=response.headers.get('X-File-Size');if(size!==null){const nextSize=Number(size);if(!Number.isSafeInteger(nextSize)||nextSize<1||(totalSize!==null&&totalSize!==nextSize))throw new Error('Источник сообщил некорректный размер файла.');totalSize=nextSize}
+      done=response.headers.get('X-File-Done')==='true';
+      if(offset>20*1024*1024)throw new Error('Файл превышает лимит 20 МБ.');
+      if(!done&&totalSize===null)throw new Error('Источник не сообщил полный размер файла; загрузка остановлена.');
+      if(!done&&part.length<2*1024*1024)throw new Error('Загрузка файла оборвалась до конца.');
+      status.textContent='Получено '+(totalSize?Math.round(offset/totalSize*100):100)+'% полной книги…';
+    }
+    if(totalSize!==null&&offset!==totalSize)throw new Error('Файл получен не полностью.');
+    const buf=new Uint8Array(offset);let cursor=0;for(const part of parts){buf.set(part,cursor);cursor+=part.length}
     status.textContent='Проверяю файл и готовлю книгу…';
-    let chapters=[];
-    const format=(book.downloadFormat||'').toUpperCase();
-    if(format==='EPUB'||(new Uint8Array(buf.slice(0,4))[0]===0x50&&new Uint8Array(buf.slice(0,4))[1]===0x4b))chapters=await epub(buf);
-    else if(format==='HTML'||(response.headers.get('content-type')||'').includes('text/html'))chapters=[{t:'Текст',text:htmlBlocks(new DOMParser().parseFromString(dec(buf),'text/html')).join('\n')}];
+    let chapters=[];const format=(book.downloadFormat||'').toUpperCase();
+    if(format==='EPUB'||(buf[0]===0x50&&buf[1]===0x4b))chapters=await epub(buf.buffer);
+    else if(format==='HTML'||(responseType(book)==='html'))chapters=[{t:'Текст',text:htmlBlocks(new DOMParser().parseFromString(dec(buf),'text/html')).join('\n')}];
     else chapters=[{t:'Текст',text:dec(buf)}];
-    if(!chapters.length||chapters.every(ch=>!String(ch.text||'').trim()))throw new Error('В файле не найден читаемый текст.');
+    const chars=chapters.reduce((n,ch)=>n+String(ch.text||'').trim().length,0);
+    if(!chapters.length||chars<500)throw new Error('Полученный файл слишком короткий или не содержит полного текста. Книга не сохранена.');
     await openParsed('search|'+book.id,book.title,chapters);
     status.textContent='Готово: «'+book.title+'» полностью добавлена на книжную полку ('+chapters.length+' разделов).';
     $('msg').textContent='Открыто: '+book.title+' · разделов: '+chapters.length;
   }catch(error){status.textContent='Не удалось добавить книгу: '+error.message}
   finally{button.disabled=false}
 }
+function responseType(book){return String(book.downloadFormat||'').toLowerCase()}
 
 $('shelf').onclick=async()=>{const lib=$('lib');await renderList();lib.open=!lib.open;if(lib.open)requestAnimationFrame(()=>lib.scrollIntoView({behavior:'smooth',block:'nearest'}));};
 function mk(k){const s=document.createElement('span'),w=words[k];
