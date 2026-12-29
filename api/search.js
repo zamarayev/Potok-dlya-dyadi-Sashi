@@ -83,7 +83,8 @@ async function gutenberg(author, title) {
     const epub = safeGutenbergFile(formats["application/epub+zip"]);
     const txt = safeGutenbergFile(formats["text/plain; charset=utf-8"] || formats["text/plain; charset=us-ascii"] || formats["text/plain"]);
     const html = safeGutenbergFile(formats["text/html; charset=utf-8"] || formats["text/html"]);
-    const download = epub || txt || html;
+    const isPublicDomain = item.copyright === false;
+    const download = isPublicDomain ? (epub || txt || html) : null;
     const read = safeGutenbergFile(formats["text/html; charset=utf-8"] || formats["text/html"]);
     return {
       id: "pg:" + item.id, title: clean(item.title) || "Без названия",
@@ -94,25 +95,25 @@ async function gutenberg(author, title) {
       readUrl: read || safeUrl("https://www.gutenberg.org/ebooks/" + item.id, ["www.gutenberg.org"]),
       recordUrl: safeUrl("https://www.gutenberg.org/ebooks/" + item.id, ["www.gutenberg.org"]),
       kind: download ? "full" : "catalog",
-      accessNote: download ? "Полный файл опубликован в открытом каталоге Project Gutenberg." : "Карточка книги; файл для загрузки не найден."
+      accessNote: download ? "Полный файл опубликован в открытом каталоге Project Gutenberg. Учитывай территориальные ограничения авторского права." : item.copyright === true ? "В каталоге отмечены авторские ограничения; прямое скачивание не предлагается." : "Карточка книги; разрешённость полного скачивания не подтверждена."
     };
   });
 }
-async function wikisource(author, title) {
+async function wikisource(host, source, author, title) {
   const query = [title, author].filter(Boolean).join(" ");
   const params = new URLSearchParams({
     action: "query", generator: "search", gsrsearch: query, gsrlimit: "8",
     prop: "extracts|info", exintro: "1", explaintext: "1", inprop: "url",
     format: "json", formatversion: "2"
   });
-  const data = await get("https://ru.wikisource.org/w/api.php?" + params);
+  const data = await get("https://" + host + "/w/api.php?" + params);
   return ((data.query && data.query.pages) || []).map(page => {
-    const read = safeUrl(page.fullurl, ["ru.wikisource.org"]);
+    const read = safeUrl(page.fullurl, [host]);
     return {
-      id: "ws:" + page.pageid, title: clean(page.title) || "Без названия",
-      author: "", year: null, source: "Викитека", description: clean(page.extract),
+      id: "ws:" + host + ":" + page.pageid, title: clean(page.title) || "Без названия",
+      author: "", year: null, source, description: clean(page.extract),
       downloadUrl: null, readUrl: read, recordUrl: read, kind: "read",
-      accessNote: "Текст размещён в Викитеке; полноту произведения проверь на странице."
+      accessNote: "Текст размещён в открытой Викитеке; полноту произведения проверь на странице."
     };
   }).filter(item => item.title && item.readUrl);
 }
@@ -186,7 +187,8 @@ export default async function handler(req, res) {
     ["Open Library", () => openLibrary(author, title)],
     ["Google Books", () => googleBooks(author, title)],
     ["Project Gutenberg", () => gutenberg(author, title)],
-    ["Викитека", () => wikisource(author, title)]
+    ["Викитека (рус.)", () => wikisource("ru.wikisource.org", "Викитека", author, title)],
+    ["Вікіджерела", () => wikisource("uk.wikisource.org", "Вікіджерела", author, title)]
   ];
   const settled = await Promise.allSettled(tasks.map(task => task[1]()));
   const results = [], sources = [];
