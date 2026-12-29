@@ -320,8 +320,9 @@ button:disabled{opacity:.4}
 <div class="divider" aria-hidden="true"></div>
 <p class="lab">Каталог Litlib (OPDS)</p>
 <input id="opdsurl" type="url" inputmode="url" autocomplete="url" value="https://fb.litlib.net/top" placeholder="Ссылка на каталог Litlib" aria-label="Ссылка на каталог Litlib">
+<input id="opdsquery" type="search" placeholder="Поиск по названию или автору" aria-label="Поиск книг в каталоге">
 <button id="opdsload" type="button" style="width:100%">Найти книги в каталоге</button>
-<p class="hint" id="opdsmsg">Показываются только книги, для которых сам каталог публикует прямую ссылку на FB2.ZIP.</p>
+<p class="hint" id="opdsmsg">Каталог будет загружаться по страницам. Поиск доступен, если Litlib публикует его в OPDS. Для загрузки нужны прямые ссылки на FB2.ZIP.</p>
 <div id="opdslist" aria-live="polite"></div>
 <div class="divider" aria-hidden="true"></div>
 <p class="lab">По ссылке на страницу чтения</p>
@@ -566,16 +567,24 @@ $('urlimport').onclick=async()=>{
 
 let opdsBooks=[];
 $('opdsload').onclick=async()=>{
-  const button=$('opdsload'),status=$('opdsmsg'),list=$('opdslist'),url=$('opdsurl').value.trim();
-  button.disabled=true;list.textContent='';
+  const button=$('opdsload'),status=$('opdsmsg'),list=$('opdslist'),url=$('opdsurl').value.trim(),query=$('opdsquery').value.trim();
+  button.disabled=true;list.textContent='';opdsBooks=[];
   try{
-    status.textContent='Читаю каталог Litlib…';
-    const response=await fetch('/api/opds',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'catalog',url})});
-    const data=await response.json();if(!response.ok)throw new Error(data.error||'Не удалось прочитать каталог.');
-    opdsBooks=Array.isArray(data.books)?data.books:[];
+    const seen=new Set();let next=url,pages=0;
+    while(next&&pages<20&&opdsBooks.length<500){
+      status.textContent=query?'Ищу книги: страница каталога '+(pages+1)+'…':'Читаю каталог: страница '+(pages+1)+'…';
+      const response=await fetch('/api/opds',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'catalog',url:next,query:pages===0?query:''})});
+      const data=await response.json();if(!response.ok)throw new Error(data.error||'Не удалось прочитать каталог.');
+      for(const book of (Array.isArray(data.books)?data.books:[])){
+        const key=book.id||book.title+'|'+book.author;
+        if(!seen.has(key)){seen.add(key);opdsBooks.push(book)}
+      }
+      pages++;next=data.nextUrl?new URL(data.nextUrl,next).href:null;
+      if(next){const parsedNext=new URL(next);if(parsedNext.protocol!=='https:'||parsedNext.hostname!=='fb.litlib.net')throw new Error('Ссылка продолжения каталога ведёт на другой сайт.')}
+    }
     const available=opdsBooks.filter(book=>book.fileUrl);
-    status.textContent='В каталоге найдено книг: '+opdsBooks.length+'. Прямой FB2.ZIP доступен для '+available.length+'.';
-    if(!opdsBooks.length){list.textContent='В этом разделе каталога книг нет.';return}
+    status.textContent=(query?'По запросу найдено книг: ':'В каталоге найдено книг: ')+opdsBooks.length+'. Прямая FB2.ZIP загрузка доступна для '+available.length+'.'+(next?' Показана первая часть каталога (достигнут безопасный предел).':'');
+    if(!opdsBooks.length){list.textContent='Книги по этому запросу не найдены. Если поиск не поддерживается разделом, выберите другой раздел каталога.';return}
     opdsBooks.forEach(book=>{
       const row=document.createElement('div');row.className='card';row.style.marginTop='8px';
       const title=document.createElement('b');title.textContent=book.title;
