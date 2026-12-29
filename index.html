@@ -590,16 +590,25 @@ async function loadOpdsCatalog(startUrl){
     if(opdsNavigation.length){
       const nav=document.createElement('div');nav.className='card';nav.style.marginTop='8px';
       const heading=document.createElement('b');heading.textContent='Другие разделы каталога';nav.append(heading);
+      let shown=0,ignored=0;
       opdsNavigation.forEach(link=>{
-        if(!link.href)return;
-        let target;try{target=new URL(link.href,startUrl)}catch(e){return}
-        if(target.protocol!=='https:'||target.hostname!=='fb.litlib.net')return;
-        if(!/(atom|opds|xml)/i.test(link.type||'')&&link.type)return;
+        if(!link.href){ignored++;return}
+        let target;try{target=new URL(link.href,startUrl)}catch(e){ignored++;return}
+        // Some legacy OPDS feeds publish same-host links as HTTP.
+        // Upgrade only that exact trusted host; never follow another host.
+        if(target.protocol==='http:'&&target.hostname==='fb.litlib.net')target.protocol='https:';
+        if(target.protocol!=='https:'||target.hostname!=='fb.litlib.net'){ignored++;return}
+        if(!/(atom|opds|xml)/i.test(link.type||'')&&link.type){ignored++;return}
         const item=document.createElement('button');item.type='button';item.style.width='100%';
         item.textContent=(link.title&&link.title!==link.href?link.title:link.rel||'Раздел каталога');
-        item.onclick=()=>loadOpdsCatalog(target.href);nav.append(item);
+        item.onclick=()=>loadOpdsCatalog(target.href);nav.append(item);shown++;
       });
-      list.append(nav);
+      if(shown)list.append(nav);
+      else{
+        const diagnostic=document.createElement('p');diagnostic.className='hint';
+        diagnostic.textContent='Litlib опубликовал навигационные ссылки ('+opdsNavigation.length+'), но все они отклонены проверкой безопасности ('+ignored+'). Переходы на другие сайты запрещены.';
+        list.append(diagnostic);
+      }
     }
     if(!filtered.length){
       const empty=document.createElement('p');empty.className='hint';empty.textContent=query?'В загруженной части раздела совпадений нет. Это не поиск по всему сайту.':'В этом разделе пока нет записей.';
