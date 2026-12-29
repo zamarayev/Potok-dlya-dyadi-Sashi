@@ -67,9 +67,9 @@ async function downloadFile(req,res){
     }
     if(!response.ok)throw new Error("Источник вернул HTTP "+response.status+".");
     const declared=Number(response.headers.get("content-length")||0);
-    if(declared>12*1024*1024)throw new Error("Файл больше допустимого размера 12 МБ.");
+    if(declared>4*1024*1024)throw new Error("Файл больше допустимого размера 4 МБ.");
     const bytes=new Uint8Array(await response.arrayBuffer());
-    if(!bytes.length||bytes.length>12*1024*1024)throw new Error("Файл пустой или превышает лимит 12 МБ.");
+    if(!bytes.length||bytes.length>4*1024*1024)throw new Error("Файл пустой или превышает лимит 12 МБ.");
     const type=response.headers.get("content-type")||"application/octet-stream";
     res.statusCode=200;res.setHeader("Content-Type",type);res.setHeader("Content-Length",String(bytes.length));
     res.setHeader("Content-Disposition",'attachment; filename="book-download"');res.setHeader("Cache-Control","no-store");res.end(Buffer.from(bytes));
