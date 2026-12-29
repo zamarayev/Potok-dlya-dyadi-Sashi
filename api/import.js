@@ -102,18 +102,37 @@ function cleanPage(html, page) {
   const parsed = parseHtml(html);
   const rawText = decodeEntities(String(html).replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " "));
   const allText = parsed.text;
-  let text = parsed.text
+  const normalizeText = value => String(value)
     .replace(/\r/g, "")
+    .replace(/[ \t\u00a0]+/g, " ")
     .split("\n")
     .map(line => line.trim())
     .filter(line => line && !/^(назад|далее|войти|создать аккаунт|правообладателям|политика конфиденциальности|полная версия сайта|🗂️ жанры|🆕 новые книги|💬 отзывы|⭐ рейтинг|➕ добавить книгу|📝 блоги)$/i.test(line))
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+  let text = normalizeText(parsed.text);
+  // Some publisher pages use malformed markup. Fall back to visible text
+  // rather than rejecting readable content solely because the tree parser
+  // could not reconstruct the expected block structure.
+  if (text.length < 40) {
+    const visibleText = String(html)
+      .replace(/<!--[\s\S]*?-->/g, " ")
+      .replace(/<(script|style|noscript|svg)[^>]*>[\s\S]*?<\/\1>/gi, " ")
+      .replace(/<br\s*\/?>|<\/(p|div|article|section|li|h[1-6])>/gi, "\n")
+      .replace(/<[^>]+>/g, " ");
+    text = normalizeText(decodeEntities(visibleText));
+  }
   const totalMatch = rawText.match(/\b(\d+)\s+из\s+(\d+)\b/i);
   const heading = allText.match(/([^\n]{2,180})\s+[—–-]\s+Страница\s+\d+/i);
   const title = parsed.title || (heading ? heading[1].trim() : "");
-  if (text.length < 40) throw new Error("На странице не удалось надёжно выделить текст книги.");
+  if (text.length < 40) {
+    const diagnostic = rawText.replace(/\s+/g, " ").trim().slice(0, 180);
+    if (/captcha|cloudflare|access denied|forbidden|robot|javascript|провер(ка|ьте),? что вы не робот/i.test(diagnostic + " " + html.slice(0, 2000))) {
+      throw new Error("Litlib показал страницу проверки или защиты вместо текста книги. Автоматическая загрузка остановлена.");
+    }
+    throw new Error("В ответе Litlib нет читаемого текста книги (заголовок: " + (parsed.title || "не найден") + "; фрагмент ответа: " + (diagnostic || "пусто") + ").");
+  }
   return { page, text, title, total: totalMatch ? Number(totalMatch[2]) : null };
 }
 
