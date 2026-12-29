@@ -512,10 +512,10 @@ $('urlimport').onclick=async()=>{
   if(!raw){status.textContent='Вставь ссылку на страницу книги Litlib.';input.focus();return}
   let parsedUrl;
   try{parsedUrl=new URL(raw)}catch(e){status.textContent='Проверь ссылку: адрес распознать не удалось.';return}
-  if(parsedUrl.protocol!=='https:'||!['litlib.net','www.litlib.net'].includes(parsedUrl.hostname)||!/^\/bk\/\d+\/read\/\d+\/?$/.test(parsedUrl.pathname)){
-    status.textContent='Пока поддерживаются публичные ссылки Litlib вида https://www.litlib.net/bk/ID/read/НОМЕР.';return
+  if(parsedUrl.protocol!=='https:'||!['litlib.net','www.litlib.net'].includes(parsedUrl.hostname)||!/^\/bk\/\d+(?:\/read(?:\/\d+)?)?\/?$/.test(parsedUrl.pathname)){
+    status.textContent='Вставь ссылку на книгу Litlib: https://www.litlib.net/bk/ID. Подойдёт и ссылка на любую страницу чтения.';return
   }
-  const bookId=parsedUrl.pathname.match(/^\/bk\/(\d+)\/read\//)[1];
+  const bookId=parsedUrl.pathname.match(/^\/bk\/(\d+)/)[1];
   const controller=new AbortController();onlineImportController=controller;
   button.disabled=true;cancel.hidden=false;input.disabled=true;
   const pages=[];let total=0,title='',nextPage=1;
