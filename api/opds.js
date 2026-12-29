@@ -81,7 +81,15 @@ function parseFeed(xml) {
       fileUrl:file?file.attrs.href:null
     };
   }).filter(b=>b.id&&b.title);
-  const navigation=links.filter(l=>l.attrs.href&&!(l.attrs.rel||"").split(/\s+/).some(r=>["self","next","search"].includes(r))).map(l=>({rel:l.attrs.rel||"",href:l.attrs.href,title:l.attrs.title||l.attrs.href,type:l.attrs.type||""})).concat(entryNavigation);
+  // Only expose actual OPDS navigation links. Generic feed links such as
+  // rel="start", "alternate" or "related" may point to the public HTML site
+  // (www.litlib.net), not to another machine-readable catalog section.
+  const navigation=links.filter(l=>{
+    if(!l.attrs.href)return false;
+    const rel=(l.attrs.rel||"").split(/\s+/);
+    const type=l.attrs.type||"";
+    return rel.includes("subsection")||/profile=opds-catalog\s*;\s*kind=navigation/i.test(type);
+  }).map(l=>({rel:l.attrs.rel||"",href:l.attrs.href,title:l.attrs.title||l.attrs.href,type:l.attrs.type||""})).concat(entryNavigation);
   return {title:value(feed,"title")||"Каталог LitLib",updated:value(feed,"updated"),books,nextUrl:next?.attrs.href||null,searchUrl:search?.attrs.href||null,searchType:search?.attrs.type||"",navigation};
 }
 async function fetchLimited(url,maxBytes,accept,range) {
