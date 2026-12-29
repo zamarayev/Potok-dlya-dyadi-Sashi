@@ -165,8 +165,8 @@ function cleanPage(html, page, responseInfo = {}) {
       "фрагмент HTML: " + (preview || "пусто"),
       "признаки встроенных данных: " + (embedded.join(", ") || "не найдены")
     ].join("; ");
-    if (/captcha|cloudflare|access denied|forbidden|robot|javascript|провер(ка|ьте),? что вы не робот/i.test(diagnostic + " " + html.slice(0, 2000))) {
-      throw new Error("Litlib показал страницу проверки или защиты вместо текста книги. Автоматическая загрузка остановлена. Диагностика: " + diagnosticDetails + ".");
+    if (/captcha|cloudflare|access denied|forbidden|robot|javascript|document\\.cookie|location\\.reload|user_[a-z0-9_]+=|провер(ка|ьте),? что вы не робот/i.test(diagnostic + " " + html.slice(0, 2000))) {
+      throw new Error("Сайт Litlib запросил проверку доступа вместо страницы книги. Автоматическая загрузка этой книги сейчас невозможна; проверку нельзя пройти в фоновом режиме. Неполная книга не сохранена.");
     }
     throw new Error("В ответе Litlib нет читаемого текста книги (заголовок: " + (parsed.title || "не найден") + "; фрагмент ответа: " + (diagnostic || "пусто") + "). Диагностика: " + diagnosticDetails + ".");
   }
@@ -250,8 +250,8 @@ module.exports = async function handler(req, res) {
   if (input.protocol !== "https:" || !ALLOWED_HOSTS.has(input.hostname) || input.username || input.password || (input.port && input.port !== "443")) {
     return send(res, 400, { error: "Пока поддерживаются только публичные HTTPS-ссылки Litlib." });
   }
-  const match = input.pathname.match(/^\/bk\/(\d+)\/read\/(\d+)\/?$/);
-  if (!match) return send(res, 400, { error: "Нужна ссылка вида https://www.litlib.net/bk/ID/read/НОМЕР." });
+  const match = input.pathname.match(/^\/bk\/(\d+)(?:\/read(?:\/(\d+))?)?\/?$/);
+  if (!match) return send(res, 400, { error: "Нужна ссылка на книгу Litlib вида https://www.litlib.net/bk/ID или https://www.litlib.net/bk/ID/read/НОМЕР." });
   const bookId = match[1];
   const fromPage = Number(body.fromPage || 1);
   const limit = Math.min(MAX_BATCH, Math.max(1, Number(body.limit || MAX_BATCH)));
