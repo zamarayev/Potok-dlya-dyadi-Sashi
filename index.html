@@ -257,7 +257,7 @@ button:disabled{opacity:.4}
 </head>
 <body>
 <div class="app">
-<header class="top"><h1>Поток</h1><div class="top-actions"><button id="shelf" class="ghost">Полка</button><button id="file" class="ghost">Открыть книгу</button></div></header>
+<header class="top"><h1>Поток</h1><div class="top-actions"><button id="shelf" class="ghost">Полка</button><button id="addbook-open" class="ghost" type="button">Добавить книгу</button></div></header>
 <select id="chap" hidden aria-label="Глава"></select>
 <div class="stage" id="stage" role="button" tabindex="0" aria-label="Нажмите, чтобы начать или остановить чтение"><div class="plain" id="out">Нажми ▶</div></div>
 <div class="page" id="page" hidden></div>
@@ -313,11 +313,22 @@ button:disabled{opacity:.4}
 <p class="hint" id="msg">Форматы: EPUB, FB2, FB2.ZIP, DOCX, PDF (с текстовым слоем), TXT, HTML</p>
 <p class="hint">Пробел: старт/пауза. Стрелки ←/→: перемотка. Удерживайте кнопки перемотки для быстрой перемотки. Ползунки: тяните за бегунок или задержите палец на дорожке.</p>
 </details>
-<details class="card"><summary>Импорт Litlib</summary>
-<p class="hint">Вставь сюда текст нескольких страниц подряд. Импортёр распознает номера страниц, удалит меню и навигацию сайта, сохранит подписи к рисункам. Для проверки пока можно вставить страницы 7–9.</p>
-<textarea id="litlibtxt" placeholder="Вставь сюда скопированный текст страниц Litlib…" aria-label="Текст страниц Litlib"></textarea>
+<details class="card" id="addbook">
+<summary>Добавить книгу</summary>
+<p class="hint">Выбери, откуда добавить книгу.</p>
+<button id="file" class="main" type="button" style="width:100%">Из памяти телефона</button>
+<div class="divider" aria-hidden="true"></div>
+<p class="lab">Из онлайн-источника</p>
+<input id="bookurl" type="url" inputmode="url" autocomplete="url" placeholder="Вставь ссылку на страницу книги" aria-label="Ссылка на онлайн-источник" disabled>
+<button id="urlimport" type="button" style="width:100%" disabled>Загрузить книгу по ссылке</button>
+<p class="hint" id="urlmsg">Автоматическая загрузка по ссылке пока не подключена: Litlib ограничивает автоматический доступ. Не будем показывать неработающую кнопку как готовую функцию.</p>
+<details>
+<summary>Вставить текст страниц вручную (временный способ)</summary>
+<p class="hint">Можно вставить несколько страниц подряд. Номера страниц проверяются; меню и навигация удаляются, подписи к рисункам сохраняются. Неполный фрагмент будет явно обозначен.</p>
+<textarea id="litlibtxt" placeholder="Вставь текст нескольких страниц подряд…" aria-label="Текст страниц книги"></textarea>
 <button id="litlibload" class="main" style="width:100%">Собрать книгу из страниц</button>
-<p class="hint" id="litlibmsg">Фрагменты будут явно помечены номерами страниц.</p>
+<p class="hint" id="litlibmsg">Укажи страницы подряд, например 7, 8 и 9.</p>
+</details>
 </details>
 <input type="file" id="fi" accept=".txt,.epub,.fb2,.zip,.html,.htm,.docx,.pdf" hidden>
 <div class="dock">
@@ -490,6 +501,7 @@ $('litlibload').onclick=async()=>{
   }catch(err){status.textContent='Не удалось собрать книгу: '+err.message}
 };
 $('file').onclick=()=>$('fi').click();
+$('addbook-open').onclick=()=>{const panel=$('addbook');panel.open=true;panel.scrollIntoView({behavior:'smooth',block:'center'});};
 $('shelf').onclick=async()=>{const lib=$('lib');await renderList();lib.open=!lib.open;if(lib.open)requestAnimationFrame(()=>lib.scrollIntoView({behavior:'smooth',block:'nearest'}));};
 function mk(k){const s=document.createElement('span'),w=words[k];
   s.textContent=w;
