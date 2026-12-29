@@ -100,7 +100,8 @@ function parseHtml(html) {
 
 function cleanPage(html, page) {
   const parsed = parseHtml(html);
-  const allText = parseHtml(html).text;
+  const rawText = decodeEntities(String(html).replace(/<script[\\s\\S]*?<\\/script>|<style[\\s\\S]*?<\\/style>/gi, " ").replace(/<[^>]+>/g, " "));
+  const allText = parsed.text;
   let text = parsed.text
     .replace(/\r/g, "")
     .split("\n")
