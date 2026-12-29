@@ -63,10 +63,10 @@ function parseFeed(xml) {
   }).filter(b=>b.id&&b.title);
   return {title:value(feed,"title")||"Каталог LitLib",updated:value(feed,"updated"),books};
 }
-async function fetchLimited(url,maxBytes,accept) {
+async function fetchLimited(url,maxBytes,accept,range) {
   let u=new URL(url);
   if(u.protocol!=="https:"||u.hostname!==CATALOG_HOST||u.username||u.password||u.port&&u.port!=="443")throw new Error("Разрешены только HTTPS-ссылки каталога fb.litlib.net.");
-  let response=await fetch(u,{redirect:"manual",signal:AbortSignal.timeout(TIMEOUT_MS),headers:accept?{Accept:accept}:{}});
+  let response=await fetch(u,{redirect:"manual",signal:AbortSignal.timeout(TIMEOUT_MS),headers:{...(accept?{Accept:accept}:{}),...(range?{Range:range}:{})}});
   for(let i=0;response.status>=300&&response.status<400&&i<3;i++){
     const loc=response.headers.get("location");if(!loc)break;
     const next=new URL(loc,u);
@@ -78,7 +78,7 @@ async function fetchLimited(url,maxBytes,accept) {
   if(reader){while(true){const part=await reader.read();if(part.done)break;size+=part.value.byteLength;if(size>maxBytes){await reader.cancel();throw new Error("Файл превышает безопасный лимит размера.");}chunks.push(part.value)}}
   else {const b=new Uint8Array(await response.arrayBuffer());size=b.byteLength;if(size>maxBytes)throw new Error("Файл превышает безопасный лимит размера.");chunks=[b]}
   const out=new Uint8Array(size);let offset=0;for(const c of chunks){out.set(c,offset);offset+=c.byteLength}
-  return {bytes:out,type:response.headers.get("content-type")||"",url:u.href};
+  return {bytes:out,type:response.headers.get("content-type")||"",url:u.href,status:response.status,contentRange:response.headers.get("content-range")||"",contentLength:response.headers.get("content-length")||""};
 }
 module.exports=async function handler(req,res){
   if(req.method!=="POST")return send(res,405,{error:"Используйте POST."});
@@ -96,8 +96,28 @@ module.exports=async function handler(req,res){
     if(typeof body.url!=="string")return send(res,400,{error:"В записи каталога нет ссылки на файл."});
     const url=new URL(body.url);
     if(url.hostname!==CATALOG_HOST||url.protocol!=="https:"||!/^\/file\/\d+\.fb2\.zip$/.test(url.pathname)||url.search||url.hash||url.username||url.password||url.port&&url.port!=="443")throw new Error("Разрешена только прямая ссылка на FB2.ZIP, опубликованная в OPDS-записи.");
-    const result=await fetchLimited(url.href,MAX_FILE_BYTES,"application/fb2+zip, application/zip, application/octet-stream");
+    const start=Number.isSafeInteger(body.start)&&body.start>=0?body.start:0;
+    const end=Number.isSafeInteger(body.end)&&body.end>=start?Math.min(body.end,start+2*1024*1024-1):start+2*1024*1024-1;
+    const result=await fetchLimited(url.href,2*1024*1024,"application/fb2+zip, application/zip, application/octet-stream","bytes="+start+"-"+end);
     if(!/zip|octet-stream|fb2/i.test(result.type))throw new Error("Источник не вернул архив FB2.ZIP.");
-    res.statusCode=200;res.setHeader("Content-Type","application/zip");res.setHeader("Content-Disposition",'attachment; filename="litlib-book.fb2.zip"');res.setHeader("Cache-Control","no-store");res.end(Buffer.from(result.bytes));
+    let total=null,actualStart=start,actualEnd=start+result.bytes.length-1;
+    if(result.contentRange){
+      const match=result.contentRange.match(/^bytes (\\d+)-(\\d+)\\/(\\d+)$/i);
+      if(!match)throw new Error("Источник вернул некорректный диапазон файла.");
+      actualStart=Number(match[1]);actualEnd=Number(match[2]);total=Number(match[3]);
+      if(actualStart!==start||actualEnd-actualStart+1!==result.bytes.length)throw new Error("Получен неполный фрагмент архива.");
+    }else if(result.status===200){
+      total=result.bytes.length;
+      if(start!==0)throw new Error("Источник не поддерживает продолжение загрузки частями.");
+    }
+    res.statusCode=result.status===206?206:200;
+    res.setHeader("Content-Type","application/octet-stream");
+    res.setHeader("Content-Length",String(result.bytes.length));
+    res.setHeader("X-File-Start",String(actualStart));
+    res.setHeader("X-File-End",String(actualEnd));
+    if(total!==null)res.setHeader("X-File-Size",String(total));
+    res.setHeader("X-File-Done",String(total!==null&&actualEnd+1>=total));
+    res.setHeader("Cache-Control","no-store");
+    res.end(Buffer.from(result.bytes));
   }catch(error){send(res,422,{error:error?.name==="TimeoutError"?"Litlib не ответил вовремя. Попробуйте позже.":error.message||"Не удалось получить данные каталога."})}
 };
