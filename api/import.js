@@ -100,7 +100,7 @@ function parseHtml(html) {
 
 function cleanPage(html, page) {
   const parsed = parseHtml(html);
-  const rawText = decodeEntities(String(html).replace(/<script[\\s\\S]*?<\\/script>|<style[\\s\\S]*?<\\/style>/gi, " ").replace(/<[^>]+>/g, " "));
+  const rawText = decodeEntities(String(html).replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " "));
   const allText = parsed.text;
   let text = parsed.text
     .replace(/\r/g, "")
@@ -110,7 +110,7 @@ function cleanPage(html, page) {
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
-  const totalMatch = allText.match(/\b(\d+)\s+из\s+(\d+)\b/i);
+  const totalMatch = rawText.match(/\b(\d+)\s+из\s+(\d+)\b/i);
   const heading = allText.match(/([^\n]{2,180})\s+[—–-]\s+Страница\s+\d+/i);
   const title = parsed.title || (heading ? heading[1].trim() : "");
   if (text.length < 40) throw new Error("На странице не удалось надёжно выделить текст книги.");
