@@ -318,7 +318,13 @@ button:disabled{opacity:.4}
 <p class="hint">Выбери, откуда добавить книгу.</p>
 <button id="file" class="main" type="button" style="width:100%">Из памяти телефона</button>
 <div class="divider" aria-hidden="true"></div>
-<p class="lab">Из онлайн-источника</p>
+<p class="lab">Каталог Litlib (OPDS)</p>
+<input id="opdsurl" type="url" inputmode="url" autocomplete="url" value="https://fb.litlib.net/top" placeholder="Ссылка на каталог Litlib" aria-label="Ссылка на каталог Litlib">
+<button id="opdsload" type="button" style="width:100%">Найти книги в каталоге</button>
+<p class="hint" id="opdsmsg">Показываются только книги, для которых сам каталог публикует прямую ссылку на FB2.ZIP.</p>
+<div id="opdslist" aria-live="polite"></div>
+<div class="divider" aria-hidden="true"></div>
+<p class="lab">По ссылке на страницу чтения</p>
 <input id="bookurl" type="url" inputmode="url" autocomplete="url" placeholder="Вставь ссылку на страницу книги Litlib" aria-label="Ссылка на онлайн-источник">
 <button id="urlimport" class="main" type="button" style="width:100%">Загрузить книгу по ссылке</button>
 <button id="urlcancel" type="button" style="width:100%;margin-top:8px" hidden>Отменить загрузку</button>
@@ -556,6 +562,58 @@ $('urlimport').onclick=async()=>{
     onlineImportController=null;button.disabled=false;cancel.hidden=true;input.disabled=false;
   }
 };
+
+
+let opdsBooks=[];
+$('opdsload').onclick=async()=>{
+  const button=$('opdsload'),status=$('opdsmsg'),list=$('opdslist'),url=$('opdsurl').value.trim();
+  button.disabled=true;list.textContent='';
+  try{
+    status.textContent='Читаю каталог Litlib…';
+    const response=await fetch('/api/opds',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'catalog',url})});
+    const data=await response.json();if(!response.ok)throw new Error(data.error||'Не удалось прочитать каталог.');
+    opdsBooks=Array.isArray(data.books)?data.books:[];
+    const available=opdsBooks.filter(book=>book.fileUrl);
+    status.textContent='В каталоге найдено книг: '+opdsBooks.length+'. Прямой FB2.ZIP доступен для '+available.length+'.';
+    if(!opdsBooks.length){list.textContent='В этом разделе каталога книг нет.';return}
+    opdsBooks.forEach(book=>{
+      const row=document.createElement('div');row.className='card';row.style.marginTop='8px';
+      const title=document.createElement('b');title.textContent=book.title;
+      const author=document.createElement('p');author.className='hint';author.textContent=book.author||'Автор не указан';
+      row.append(title,author);
+      if(book.summary){const summary=document.createElement('p');summary.className='hint';summary.textContent=book.summary;row.append(summary)}
+      if(book.fileUrl){
+        const get=document.createElement('button');get.className='main';get.type='button';get.style.width='100%';get.textContent='Загрузить книгу';
+        get.onclick=()=>importOpdsBook(book,get);row.append(get);
+      }else{
+        const unavailable=document.createElement('p');unavailable.className='hint';unavailable.textContent='Прямая загрузка файла в каталоге не опубликована.';row.append(unavailable);
+      }
+      list.append(row);
+    });
+  }catch(error){status.textContent='Не удалось открыть каталог: '+error.message}
+  finally{button.disabled=false}
+};
+async function importOpdsBook(book,button){
+  const status=$('opdsmsg');button.disabled=true;
+  try{
+    status.textContent='Получаю архив книги «'+book.title+'»…';
+    const response=await fetch('/api/opds',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'download',url:book.fileUrl})});
+    if(!response.ok){let data={};try{data=await response.json()}catch(e){}throw new Error(data.error||'Ошибка загрузки архива.')}
+    const buf=await response.arrayBuffer();
+    if(typeof JSZip==='undefined')throw new Error('Библиотека распаковки не загрузилась.');
+    status.textContent='Распаковываю FB2…';
+    const zip=await JSZip.loadAsync(buf);
+    const files=Object.keys(zip.files).filter(name=>/\.fb2$/i.test(name)&&!zip.files[name].dir);
+    if(files.length!==1)throw new Error(files.length?'В архиве несколько FB2-файлов; автоматический выбор остановлен.':'В архиве не найден FB2-файл.');
+    const xml=dec(await zip.file(files[0]).async('arraybuffer'));
+    const parsed=fb2(xml);
+    if(!parsed.length||parsed.every(ch=>!ch.text.trim()))throw new Error('В FB2 не найден читаемый текст.');
+    await openParsed('opds|litlib|'+book.id,book.title,parsed);
+    status.textContent='Готово: «'+book.title+'» добавлена в офлайн-библиотеку ('+parsed.length+' разделов).';
+    $('msg').textContent='Открыто: '+book.title+' · разделов: '+parsed.length;
+  }catch(error){status.textContent='Не удалось загрузить книгу: '+error.message}
+  finally{button.disabled=false}
+}
 
 $('shelf').onclick=async()=>{const lib=$('lib');await renderList();lib.open=!lib.open;if(lib.open)requestAnimationFrame(()=>lib.scrollIntoView({behavior:'smooth',block:'nearest'}));};
 function mk(k){const s=document.createElement('span'),w=words[k];
