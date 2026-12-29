@@ -48,6 +48,9 @@ function textOf(node){return node.text+node.children.map(textOf).join("")}
 function parseFeed(xml) {
   const root=parseXml(xml),feed=[...root.children].find(n=>local(n.name)==="feed")||root;
   const entries=children(feed,"entry");
+  const links=children(feed,"link");
+  const next=links.find(l=>(l.attrs.rel||"").split(/\\s+/).includes("next"));
+  const search=links.find(l=>(l.attrs.rel||"").split(/\\s+/).includes("search"));
   const books=entries.map(entry=>{
     const links=children(entry,"link");
     const file=links.find(l=>/application\/fb2\+zip/i.test(l.attrs.type||"")&&l.attrs.href);
@@ -61,7 +64,7 @@ function parseFeed(xml) {
       fileUrl:file?file.attrs.href:null
     };
   }).filter(b=>b.id&&b.title);
-  return {title:value(feed,"title")||"Каталог LitLib",updated:value(feed,"updated"),books};
+  return {title:value(feed,"title")||"Каталог LitLib",updated:value(feed,"updated"),books,nextUrl:next?.attrs.href||null,searchUrl:search?.attrs.href||null,searchType:search?.attrs.type||""};
 }
 async function fetchLimited(url,maxBytes,accept,range) {
   let u=new URL(url);
@@ -89,7 +92,29 @@ module.exports=async function handler(req,res){
       const raw=typeof body.url==="string"?body.url:"https://fb.litlib.net/top";
       const url=new URL(raw);
       if(url.hostname!==CATALOG_HOST||url.protocol!=="https:"||url.username||url.password||url.port&&url.port!=="443")throw new Error("Вставьте HTTPS-ссылку на публичный каталог fb.litlib.net.");
-      const result=await fetchLimited(url.href,MAX_FEED_BYTES,"application/atom+xml, application/xml, text/xml");
+      let target=url.href;
+      if(typeof body.query==="string"&&body.query.trim()){
+        const rootResult=await fetchLimited(target,MAX_FEED_BYTES,"application/atom+xml, application/xml, text/xml");
+        const rootFeed=parseFeed(new TextDecoder("utf-8").decode(rootResult.bytes));
+        if(!rootFeed.searchUrl)throw new Error("Этот раздел каталога не публикует поиск по OPDS.");
+        const searchUrl=new URL(rootFeed.searchUrl,target);
+        if(searchUrl.protocol!=="https:"||searchUrl.hostname!==CATALOG_HOST||searchUrl.username||searchUrl.password||searchUrl.port&&searchUrl.port!=="443")throw new Error("Ссылка поиска ведёт за пределы каталога Litlib.");
+        let template=searchUrl.href;
+        if(/opensearchdescription\\+xml/i.test(rootFeed.searchType)){
+          const descriptor=await fetchLimited(searchUrl.href,1024*1024,"application/opensearchdescription+xml, application/xml, text/xml");
+          const doc=parseXml(new TextDecoder("utf-8").decode(descriptor.bytes));
+          const urls=[];const walk=n=>{if(local(n.name)==="url"&&n.attrs.template)urls.push(n);for(const c of n.children)walk(c)};walk(doc);
+          const candidate=urls.find(n=>/atom\\/xml|opds/i.test(n.attrs.type||""));
+          if(!candidate)throw new Error("В описании поиска Litlib нет ссылки на Atom/OPDS выдачу.");
+          template=candidate.attrs.template;
+        }
+        if(!template.includes("{searchTerms}"))throw new Error("Шаблон поиска Litlib не содержит параметр searchTerms.");
+        target=template.replace(/\\{searchTerms\\}/g,encodeURIComponent(body.query.trim()));
+        const searchTarget=new URL(target,searchUrl);
+        if(searchTarget.protocol!=="https:"||searchTarget.hostname!==CATALOG_HOST||searchTarget.username||searchTarget.password||searchTarget.port&&searchTarget.port!=="443")throw new Error("Поиск сформировал недопустимую ссылку.");
+        target=searchTarget.href;
+      }
+      const result=await fetchLimited(target,MAX_FEED_BYTES,"application/atom+xml, application/xml, text/xml");
       const parsed=parseFeed(new TextDecoder("utf-8").decode(result.bytes));
       return send(res,200,parsed);
     }
