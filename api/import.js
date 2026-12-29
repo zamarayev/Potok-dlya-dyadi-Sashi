@@ -98,7 +98,7 @@ function parseHtml(html) {
   return { text: best, title };
 }
 
-function cleanPage(html, page) {
+function cleanPage(html, page, responseInfo = {}) {
   const parsed = parseHtml(html);
   const rawText = decodeEntities(String(html).replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " "));
   const allText = parsed.text;
@@ -145,10 +145,24 @@ function cleanPage(html, page) {
       "application/json",
       "reader"
     ].filter(marker => lowerHtml.includes(marker));
+    const scriptTags = [...String(html).matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script\\s*>/gi)].slice(0, 3);
+    const scriptInfo = scriptTags.map((m, i) => {
+      const src = (m[1].match(/\\bsrc\\s*=\\s*["']([^"']+)["']/i) || [])[1];
+      const inline = (m[2] || "").replace(/\\s+/g, " ").trim().slice(0, 120).replace(/[A-Za-z0-9_-]{36,}/g, "[скрыто]");
+      return "script" + (i + 1) + ": " + (src ? "src=" + src.slice(0, 120) : "inline=" + (inline || "пусто"));
+    });
+    const preview = String(html).replace(/\\s+/g, " ").trim().slice(0, 220).replace(/[A-Za-z0-9_-]{36,}/g, "[скрыто]");
     const diagnosticDetails = [
+      "HTTP: " + (responseInfo.status || "неизвестен"),
+      "Content-Type: " + (responseInfo.contentType || "не указан"),
+      "Content-Length: " + (responseInfo.contentLength || "не указан"),
+      "Server: " + (responseInfo.server || "не указан"),
+      "URL ответа: " + (responseInfo.finalUrl || "неизвестен"),
       "HTML: " + Buffer.byteLength(String(html), "utf8") + " байт",
       "текст вне script/style: " + rawText.length + " символов",
       ...indicators.map(([name, count]) => name + ": " + count),
+      ...scriptInfo,
+      "фрагмент HTML: " + (preview || "пусто"),
       "признаки встроенных данных: " + (embedded.join(", ") || "не найдены")
     ].join("; ");
     if (/captcha|cloudflare|access denied|forbidden|robot|javascript|провер(ка|ьте),? что вы не робот/i.test(diagnostic + " " + html.slice(0, 2000))) {
@@ -162,6 +176,7 @@ function cleanPage(html, page) {
 async function fetchPage(bookId, page) {
   const url = new URL("/bk/" + bookId + "/read/" + page, "https://litlib.net");
   let response;
+  let finalUrl = url;
   try {
     response = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(9000) });
   } catch (e) {
@@ -173,6 +188,7 @@ async function fetchPage(bookId, page) {
     const next = new URL(location, url);
     if (next.protocol !== "https:" || !ALLOWED_HOSTS.has(next.hostname)) throw new Error("Litlib перенаправил на другой сайт; переход остановлен.");
     response = await fetch(next, { redirect: "manual", signal: AbortSignal.timeout(9000) });
+    finalUrl = next;
   }
   if (response.status === 403 || response.status === 401) throw new Error("Litlib отказал в доступе к странице (HTTP " + response.status + "). Обходить ограничение не будем.");
   if (!response.ok) throw new Error("Litlib вернул HTTP " + response.status + " на странице " + page + ".");
@@ -207,7 +223,13 @@ async function fetchPage(bookId, page) {
     console.warn("[litlib-import] Empty response body", details);
     throw new Error("Litlib вернул пустое тело страницы " + page + " (HTTP " + response.status + "; Content-Type: " + (type || "не указан") + "; Content-Length: " + (response.headers.get("content-length") || "не указан") + "). Это ответ источника, а не ошибка разбора текста.");
   }
-  return cleanPage(html, page);
+  return cleanPage(html, page, {
+    status: response.status,
+    contentType: type,
+    contentLength: response.headers.get("content-length"),
+    server: response.headers.get("server"),
+    finalUrl: finalUrl.href
+  });
 }
 
 module.exports = async function handler(req, res) {
