@@ -323,7 +323,7 @@ button:disabled{opacity:.4}
 <input id="opdsquery" type="search" placeholder="Поиск по названию или автору" aria-label="Поиск книг в каталоге">
 <button id="opdsload" type="button" style="width:100%">Найти книги в каталоге</button>
 <button id="opdsallsearch" type="button" style="width:100%;margin-top:6px">Искать по всем разделам Litlib</button>
-<p class="hint" id="opdsmsg">Каталог будет загружаться по страницам. Фильтр ищет по названию и автору среди загруженных записей. Можно переходить по разделам, которые Litlib публикует в каталоге. Для загрузки нужны прямые ссылки на FB2.ZIP.</p>
+<p class="hint" id="opdsmsg">Обычный поиск использует серверный поиск Litlib, если он опубликован, иначе — загруженные записи. Кнопка «Искать по всем разделам» проверяет опубликованные OPDS-подразделы. Для загрузки нужны прямые ссылки на FB2.ZIP.</p>
 <div id="opdslist" aria-live="polite"></div>
 <div class="divider" aria-hidden="true"></div>
 <p class="lab">По ссылке на страницу чтения</p>
@@ -572,11 +572,11 @@ async function loadOpdsCatalog(startUrl,allSections=false){
   const button=$('opdsload'),allButton=$('opdsallsearch'),status=$('opdsmsg'),list=$('opdslist'),query=$('opdsquery').value.trim();
   button.disabled=true;if(allButton)allButton.disabled=true;list.textContent='';opdsBooks=[];opdsNavigation=[];
   try{
-    const seenUrls=new Set(),seenBooks=new Set(),queue=[startUrl];
+    const seenUrls=new Set(),queuedUrls=new Set([startUrl]),seenBooks=new Set(),queue=[startUrl];
     let pages=0,root=true;
     const maxFeeds=allSections?40:20,maxBooks=allSections?1000:500;
     while(queue.length&&pages<maxFeeds&&opdsBooks.length<maxBooks){
-      const current=queue.shift();
+      const current=queue.shift();queuedUrls.delete(current);
       let currentUrl;
       try{currentUrl=new URL(current)}catch(e){throw new Error('Каталог содержит некорректную ссылку.')}
       if(currentUrl.protocol!=='https:'||currentUrl.hostname!=='fb.litlib.net'||currentUrl.username||currentUrl.password||currentUrl.port&&currentUrl.port!=='443')throw new Error('Переход за пределы безопасного каталога Litlib запрещён.');
@@ -591,13 +591,13 @@ async function loadOpdsCatalog(startUrl,allSections=false){
         if(!seenBooks.has(key)){seenBooks.add(key);opdsBooks.push(book)}
       }
       const next=data.nextUrl?new URL(data.nextUrl,currentUrl).href:null;
-      if(next&&!seenUrls.has(next))queue.push(next);
+      if(next&&!seenUrls.has(next)&&!queuedUrls.has(next)){queue.push(next);queuedUrls.add(next)}
       if(allSections&&Array.isArray(data.navigation)){
         for(const link of data.navigation){
           if(!link.href)continue;
           try{
             const target=new URL(link.href,currentUrl);
-            if(target.protocol==='https:'&&target.hostname==='fb.litlib.net'&&!target.username&&!target.password&&(!target.port||target.port==='443')&&!seenUrls.has(target.href))queue.push(target.href);
+            if(target.protocol==='https:'&&target.hostname==='fb.litlib.net'&&!target.username&&!target.password&&(!target.port||target.port==='443')&&!seenUrls.has(target.href)&&!queuedUrls.has(target.href)){queue.push(target.href);queuedUrls.add(target.href)}
           }catch(e){}
         }
       }
