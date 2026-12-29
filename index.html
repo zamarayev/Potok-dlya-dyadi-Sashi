@@ -313,6 +313,12 @@ button:disabled{opacity:.4}
 <p class="hint" id="msg">Форматы: EPUB, FB2, FB2.ZIP, DOCX, PDF (с текстовым слоем), TXT, HTML</p>
 <p class="hint">Пробел: старт/пауза. Стрелки ←/→: перемотка. Удерживайте кнопки перемотки для быстрой перемотки. Ползунки: тяните за бегунок или задержите палец на дорожке.</p>
 </details>
+<details class="card"><summary>Импорт Litlib</summary>
+<p class="hint">Вставь сюда текст нескольких страниц подряд. Импортёр распознает номера страниц, удалит меню и навигацию сайта, сохранит подписи к рисункам. Для проверки пока можно вставить страницы 7–9.</p>
+<textarea id="litlibtxt" placeholder="Вставь сюда скопированный текст страниц Litlib…" aria-label="Текст страниц Litlib"></textarea>
+<button id="litlibload" class="main" style="width:100%">Собрать книгу из страниц</button>
+<p class="hint" id="litlibmsg">Фрагменты будут явно помечены номерами страниц.</p>
+</details>
 <input type="file" id="fi" accept=".txt,.epub,.fb2,.zip,.html,.htm,.docx,.pdf" hidden>
 <div class="dock">
 <div class="tr"><button id="back" aria-label="Назад на 10 слов">⏪ 10</button><button class="main" id="play">▶ Читать</button><button id="fwd" aria-label="Вперёд на 10 слов">10 ⏩</button><button id="vbtn" aria-pressed="false" aria-label="Читать вслух">🔊</button></div>
@@ -473,6 +479,16 @@ function applyTheme(){
   fillThemes();
 }
 $('load').onclick=()=>{stop();const t=$('txt').value.trim();if(t)openParsed('txt|'+t.length+'|'+t.slice(0,40),L('Свой текст')+': '+t.slice(0,28)+'…',[{t:L('Текст'),text:t}]);else{setText(sampleText());usingSample=true}};
+$('litlibload').onclick=async()=>{
+  stop();
+  const status=$('litlibmsg');
+  try{
+    const parsed=parseLitlibPaste($('litlibtxt').value);
+    await openParsed(parsed.id,parsed.title,[{t:'Текст книги',text:parsed.text}]);
+    status.textContent='Импортировано страниц: '+parsed.pages+' ('+parsed.first+'–'+parsed.last+(parsed.total?' из '+parsed.total:'')+'). '+(parsed.fragment?'Сохранён именно фрагмент, не вся книга.':'Импорт завершён.');
+    $('msg').textContent='Открыто: '+parsed.title+' · страниц: '+parsed.pages;
+  }catch(err){status.textContent='Не удалось собрать книгу: '+err.message}
+};
 $('file').onclick=()=>$('fi').click();
 $('shelf').onclick=async()=>{const lib=$('lib');await renderList();lib.open=!lib.open;if(lib.open)requestAnimationFrame(()=>lib.scrollIntoView({behavior:'smooth',block:'nearest'}));};
 function mk(k){const s=document.createElement('span'),w=words[k];
@@ -526,6 +542,53 @@ function dec(buf){
   if(m&&!/utf-?8/i.test(m[1])){try{t=new TextDecoder(m[1]).decode(buf)}catch(e){}}
   else if(!m&&(t.match(/\uFFFD/g)||[]).length>5){try{t=new TextDecoder('windows-1251').decode(buf)}catch(e){}}
   return t;
+}
+function parseLitlibPaste(raw){
+  const lines=String(raw||'').replace(/\r/g,'').split('\n');
+  const pageRe=/^(.+?)\s+[—–-]\s+Страница\s+(\d+)\s*$/i;
+  const starts=[];
+  lines.forEach((line,index)=>{const m=line.trim().match(pageRe);if(m)starts.push({index,heading:m[1].trim(),page:+m[2]})});
+  if(!starts.length)throw new Error('Не найдены заголовки страниц Litlib вида «Автор — Книга — Страница 7»');
+  const pages=[];
+  let total=0,bookTitle='';
+  for(let k=0;k<starts.length;k++){
+    const cur=starts[k],next=starts[k+1];
+    const prefix=cur.heading;
+    if(!bookTitle){
+      const m=prefix.match(/^(.+?)\s+[—–-]\s+[«"]?(.+?)[»"]?$/);
+      bookTitle=m?m[2].trim():prefix;
+    }
+    const body=lines.slice(cur.index+1,next?next.index:lines.length);
+    const cleaned=[];
+    for(const line of body){
+      const t=line.trim();
+      const totalMatch=t.match(/^(\d+)\s+из\s+(\d+)$/i);
+      if(totalMatch)total=Math.max(total,+totalMatch[2]);
+      if(/^«?\s*назад\s*»?$/i.test(t)||/^далее\s*»?$/i.test(t)||/^«\s*назад$/i.test(t)||/^\d+\s+из\s+\d+$/i.test(t))continue;
+      if(/^logo\s*×?$/i.test(t)||/^библиотека litlib$/i.test(t)||/^ll$/i.test(t))continue;
+      if(/^(войти через|войти с |создать аккаунт|при входе на сайт|🗂️ жанры|🆕 новые книги|💬 отзывы|⭐ рейтинг|➕ добавить книгу|📝 блоги|правообладателям|политика конфиденциальности|полная версия сайта)/i.test(t))continue;
+      cleaned.push(line.trimEnd());
+    }
+    const text=cleaned.join('\n').replace(/\n{3,}/g,'\n\n').trim();
+    if(text)pages.push({page:cur.page,text});
+  }
+  if(!pages.length)throw new Error('После удаления меню текст книги не найден');
+  const seen=new Set();
+  for(const p of pages){if(seen.has(p.page))throw new Error('Страница '+p.page+' вставлена дважды');seen.add(p.page)}
+  for(let i=1;i<pages.length;i++){
+    if(pages[i].page<=pages[i-1].page)throw new Error('Страницы должны идти по возрастанию без повторов');
+  }
+  const first=pages[0].page,last=pages[pages.length-1].page;
+  const gaps=[];
+  for(let n=first+1;n<=last;n++)if(!seen.has(n))gaps.push(n);
+  if(gaps.length)throw new Error('Не хватает страниц внутри фрагмента: '+gaps.join(', '));
+  const fragment=first>1||(total&&last<total);
+  const title=(bookTitle||'Книга Litlib')+(fragment?' (фрагмент, стр. '+first+'–'+last+(total?' из '+total:'')+')':'');
+  const text=pages.map(p=>'— Страница '+p.page+' —\n'+p.text).join('\n\n');
+  let hash=2166136261;
+  const source=title+'|'+text;
+  for(let i=0;i<source.length;i++){hash^=source.charCodeAt(i);hash=Math.imul(hash,16777619)}
+  return {title,id:'litlib|'+(hash>>>0).toString(16),pages:pages.length,first,last,total,fragment,text};
 }
 function htmlBlocks(doc){
   doc.querySelectorAll('script,style,nav').forEach(e=>e.remove());
