@@ -89,7 +89,7 @@ export default async function handler(req,res){
     if(s.status==="fulfilled"){results.push(...s.value);sources.push({name:tasks[i][0],ok:true,count:s.value.length})}
     else sources.push({name:tasks[i][0],ok:false,error:String(s.reason?.message||"Источник временно недоступен").slice(0,160)});
   });
-  const seen=new Set(),unique=results.filter(x=>{const k=(x.title+"|"+x.author).toLocaleLowerCase();if(seen.has(k))return false;seen.add(k);return true});
-  unique.sort((a,b)=>(a.downloadUrl?0:1)-(b.downloadUrl?0:1));
+  const seen=new Set(),unique=results.filter(x=>{const k=(x.source+"|"+x.title+"|"+x.author).toLocaleLowerCase();if(seen.has(k))return false;seen.add(k);return true});
+  unique.sort((a,b)=>(a.downloadUrl?0:1)-(b.downloadUrl?0:1)||(a.kind==="full"?0:1)-(b.kind==="full"?0:1));
   return json(res,200,{results:unique.slice(0,30),sources,query:{author,title}});
 }
