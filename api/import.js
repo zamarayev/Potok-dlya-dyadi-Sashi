@@ -30,27 +30,27 @@ function parseHtml(html) {
   const root = { tag: "root", attrs: {}, children: [], parent: null };
   const stack = [root];
   const voids = new Set(["area","base","br","col","embed","hr","img","input","link","meta","param","source","track","wbr"]);
-  const tokens = String(html).match(/<!--[\\s\\S]*?-->|<![^>]*>|<\\/?[a-zA-Z][^>]*>|[^<]+/g) || [];
+  const tokens = String(html).match(/<!--[\s\S]*?-->|<![^>]*>|<\/?[a-zA-Z][^>]*>|[^<]+/g) || [];
   for (const token of tokens) {
     if (token.startsWith("<!--") || /^<!/i.test(token)) continue;
-    if (/^<\\//.test(token)) {
-      const tag = (token.match(/^<\\/\\s*([\\w:-]+)/) || [,""])[1].toLowerCase();
+    if (/^<\//.test(token)) {
+      const tag = (token.match(/^<\/\s*([\w:-]+)/) || [,""])[1].toLowerCase();
       for (let i = stack.length - 1; i > 0; i--) {
         if (stack[i].tag === tag) { stack.length = i; break; }
       }
       continue;
     }
     if (/^</.test(token)) {
-      const tag = (token.match(/^<\\s*([\\w:-]+)/) || [,""])[1].toLowerCase();
+      const tag = (token.match(/^<\s*([\w:-]+)/) || [,""])[1].toLowerCase();
       if (!tag) continue;
       const attrs = {};
       const tail = token.slice(tag.length + 1, -1);
-      const re = /([\\w:-]+)(?:\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+)))?/g;
+      const re = /([\w:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
       let m;
       while ((m = re.exec(tail))) attrs[m[1].toLowerCase()] = decodeEntities(m[2] ?? m[3] ?? m[4] ?? "");
       const node = { tag, attrs, children: [], parent: stack[stack.length - 1] };
       node.parent.children.push(node);
-      if (!voids.has(tag) && !/\\/\\s*>$/.test(token)) stack.push(node);
+      if (!voids.has(tag) && !/\/\s*>$/.test(token)) stack.push(node);
       continue;
     }
     const parent = stack[stack.length - 1];
@@ -83,7 +83,7 @@ function parseHtml(html) {
   const candidates = elements.filter(n => n.tag !== "root" && n.children.length);
   let best = null, bestScore = -1;
   for (const n of candidates) {
-    const txt = textOf(n).replace(/[ \\t\\u00a0]+/g, " ").replace(/\\n\\s*\\n\\s*\\n+/g, "\n\n").trim();
+    const txt = textOf(n).replace(/[ \t\u00a0]+/g, " ").replace(/\n\s*\n\s*\n+/g, "\n\n").trim();
     if (txt.length < 40) continue;
     const meta = (n.attrs.class || "") + " " + (n.attrs.id || "");
     const semantic = n.tag === "article" || n.tag === "main" ? 1200 : 0;
@@ -102,15 +102,15 @@ function cleanPage(html, page) {
   const parsed = parseHtml(html);
   const allText = parseHtml(html).text;
   let text = parsed.text
-    .replace(/\\r/g, "")
-    .split("\\n")
+    .replace(/\r/g, "")
+    .split("\n")
     .map(line => line.trim())
     .filter(line => line && !/^(назад|далее|войти|создать аккаунт|правообладателям|политика конфиденциальности|полная версия сайта|🗂️ жанры|🆕 новые книги|💬 отзывы|⭐ рейтинг|➕ добавить книгу|📝 блоги)$/i.test(line))
-    .join("\\n")
-    .replace(/\\n{3,}/g, "\\n\\n")
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
     .trim();
-  const totalMatch = allText.match(/\\b(\\d+)\\s+из\\s+(\\d+)\\b/i);
-  const heading = allText.match(/([^\\n]{2,180})\\s+[—–-]\\s+Страница\\s+\\d+/i);
+  const totalMatch = allText.match(/\b(\d+)\s+из\s+(\d+)\b/i);
+  const heading = allText.match(/([^\n]{2,180})\s+[—–-]\s+Страница\s+\d+/i);
   const title = parsed.title || (heading ? heading[1].trim() : "");
   if (text.length < 40) throw new Error("На странице не удалось надёжно выделить текст книги.");
   return { page, text, title, total: totalMatch ? Number(totalMatch[2]) : null };
@@ -134,7 +134,7 @@ async function fetchPage(bookId, page) {
   if (response.status === 403 || response.status === 401) throw new Error("Litlib отказал в доступе к странице (HTTP " + response.status + "). Обходить ограничение не будем.");
   if (!response.ok) throw new Error("Litlib вернул HTTP " + response.status + " на странице " + page + ".");
   const type = response.headers.get("content-type") || "";
-  if (!/text\\/html/i.test(type)) throw new Error("Litlib вернул не HTML-страницу.");
+  if (!/text\/html/i.test(type)) throw new Error("Litlib вернул не HTML-страницу.");
   const reader = response.body && response.body.getReader ? response.body.getReader() : null;
   let html = "";
   if (reader) {
@@ -173,7 +173,7 @@ module.exports = async function handler(req, res) {
   if (input.protocol !== "https:" || !ALLOWED_HOSTS.has(input.hostname) || input.username || input.password || (input.port && input.port !== "443")) {
     return send(res, 400, { error: "Пока поддерживаются только публичные HTTPS-ссылки Litlib." });
   }
-  const match = input.pathname.match(/^\\/bk\\/(\\d+)\\/read\\/(\\d+)\\/?$/);
+  const match = input.pathname.match(/^\/bk\/(\d+)\/read\/(\d+)\/?$/);
   if (!match) return send(res, 400, { error: "Нужна ссылка вида https://www.litlib.net/bk/ID/read/НОМЕР." });
   const bookId = match[1];
   const fromPage = Number(body.fromPage || 1);
