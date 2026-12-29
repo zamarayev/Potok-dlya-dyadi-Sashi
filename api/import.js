@@ -128,10 +128,33 @@ function cleanPage(html, page) {
   const title = parsed.title || (heading ? heading[1].trim() : "");
   if (text.length < 40) {
     const diagnostic = rawText.replace(/\s+/g, " ").trim().slice(0, 180);
+    const lowerHtml = String(html).toLowerCase();
+    const countTag = tag => (lowerHtml.match(new RegExp("<" + tag + "(?:\\s|>)", "g")) || []).length;
+    const indicators = [
+      ["script", countTag("script")],
+      ["iframe", countTag("iframe")],
+      ["article", countTag("article")],
+      ["main", countTag("main")],
+      ["body", countTag("body")]
+    ];
+    const embedded = [
+      "__next_data__",
+      "application/ld+json",
+      "__initial_state__",
+      "window.__",
+      "application/json",
+      "reader"
+    ].filter(marker => lowerHtml.includes(marker));
+    const diagnosticDetails = [
+      "HTML: " + Buffer.byteLength(String(html), "utf8") + " байт",
+      "текст вне script/style: " + rawText.length + " символов",
+      ...indicators.map(([name, count]) => name + ": " + count),
+      "признаки встроенных данных: " + (embedded.join(", ") || "не найдены")
+    ].join("; ");
     if (/captcha|cloudflare|access denied|forbidden|robot|javascript|провер(ка|ьте),? что вы не робот/i.test(diagnostic + " " + html.slice(0, 2000))) {
-      throw new Error("Litlib показал страницу проверки или защиты вместо текста книги. Автоматическая загрузка остановлена.");
+      throw new Error("Litlib показал страницу проверки или защиты вместо текста книги. Автоматическая загрузка остановлена. Диагностика: " + diagnosticDetails + ".");
     }
-    throw new Error("В ответе Litlib нет читаемого текста книги (заголовок: " + (parsed.title || "не найден") + "; фрагмент ответа: " + (diagnostic || "пусто") + ").");
+    throw new Error("В ответе Litlib нет читаемого текста книги (заголовок: " + (parsed.title || "не найден") + "; фрагмент ответа: " + (diagnostic || "пусто") + "). Диагностика: " + diagnosticDetails + ".");
   }
   return { page, text, title, total: totalMatch ? Number(totalMatch[2]) : null };
 }
