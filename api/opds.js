@@ -119,11 +119,13 @@ module.exports=async function handler(req,res){
       const url=new URL(raw);
       if(url.hostname!==CATALOG_HOST||url.protocol!=="https:"||url.username||url.password||url.port&&url.port!=="443")throw new Error("Вставьте HTTPS-ссылку на публичный каталог fb.litlib.net.");
       let target=url.href;
+      let serverSearch=false;
       if(typeof body.query==="string"&&body.query.trim()){
         const rootResult=await fetchLimited(target,MAX_FEED_BYTES,"application/atom+xml, application/xml, text/xml");
         const rootFeed=parseFeed(new TextDecoder("utf-8").decode(rootResult.bytes));
-        if(!rootFeed.searchUrl)throw new Error("Этот раздел каталога не публикует поиск по OPDS.");
-        const searchUrl=new URL(rootFeed.searchUrl,target);
+        if(rootFeed.searchUrl){
+          serverSearch=true;
+          const searchUrl=new URL(rootFeed.searchUrl,target);
         if(searchUrl.protocol!=="https:"||searchUrl.hostname!==CATALOG_HOST||searchUrl.username||searchUrl.password||searchUrl.port&&searchUrl.port!=="443")throw new Error("Ссылка поиска ведёт за пределы каталога Litlib.");
         let template=searchUrl.href;
         if(/opensearchdescription\+xml/i.test(rootFeed.searchType)){
@@ -138,10 +140,12 @@ module.exports=async function handler(req,res){
         target=template.replace(/\{searchTerms\}/g,encodeURIComponent(body.query.trim()));
         const searchTarget=new URL(target,searchUrl);
         if(searchTarget.protocol!=="https:"||searchTarget.hostname!==CATALOG_HOST||searchTarget.username||searchTarget.password||searchTarget.port&&searchTarget.port!=="443")throw new Error("Поиск сформировал недопустимую ссылку.");
-        target=searchTarget.href;
+          target=searchTarget.href;
+        }
       }
       const result=await fetchLimited(target,MAX_FEED_BYTES,"application/atom+xml, application/xml, text/xml");
       const parsed=parseFeed(new TextDecoder("utf-8").decode(result.bytes));
+      parsed.searchAvailable=serverSearch;
       return send(res,200,parsed);
     }
     if(typeof body.url!=="string")return send(res,400,{error:"В записи каталога нет ссылки на файл."});
