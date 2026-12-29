@@ -145,13 +145,13 @@ function cleanPage(html, page, responseInfo = {}) {
       "application/json",
       "reader"
     ].filter(marker => lowerHtml.includes(marker));
-    const scriptTags = [...String(html).matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script\\s*>/gi)].slice(0, 3);
+    const scriptTags = [...String(html).matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)].slice(0, 3);
     const scriptInfo = scriptTags.map((m, i) => {
-      const src = (m[1].match(/\\bsrc\\s*=\\s*["']([^"']+)["']/i) || [])[1];
-      const inline = (m[2] || "").replace(/\\s+/g, " ").trim().slice(0, 120).replace(/[A-Za-z0-9_-]{36,}/g, "[скрыто]");
+      const src = (m[1].match(/\bsrc\s*=\s*["']([^"']+)["']/i) || [])[1];
+      const inline = (m[2] || "").replace(/\s+/g, " ").trim().slice(0, 120).replace(/[A-Za-z0-9_-]{36,}/g, "[скрыто]");
       return "script" + (i + 1) + ": " + (src ? "src=" + src.slice(0, 120) : "inline=" + (inline || "пусто"));
     });
-    const preview = String(html).replace(/\\s+/g, " ").trim().slice(0, 220).replace(/[A-Za-z0-9_-]{36,}/g, "[скрыто]");
+    const preview = String(html).replace(/\s+/g, " ").trim().slice(0, 220).replace(/[A-Za-z0-9_-]{36,}/g, "[скрыто]");
     const diagnosticDetails = [
       "HTTP: " + (responseInfo.status || "неизвестен"),
       "Content-Type: " + (responseInfo.contentType || "не указан"),
