@@ -172,6 +172,18 @@ async function fetchPage(bookId, page) {
     html = await response.text();
     if (Buffer.byteLength(html, "utf8") > MAX_HTML_BYTES) throw new Error("Страница слишком большая для безопасной обработки.");
   }
+  if (!html.trim()) {
+    const details = {
+      page,
+      status: response.status,
+      contentType: type || "не указан",
+      contentLength: response.headers.get("content-length") || "не указан",
+      server: response.headers.get("server") || "не указан",
+      finalUrl: url.href
+    };
+    console.warn("[litlib-import] Empty response body", details);
+    throw new Error("Litlib вернул пустое тело страницы " + page + " (HTTP " + response.status + "; Content-Type: " + (type || "не указан") + "; Content-Length: " + (response.headers.get("content-length") || "не указан") + "). Это ответ источника, а не ошибка разбора текста.");
+  }
   return cleanPage(html, page);
 }
 
