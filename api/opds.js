@@ -64,7 +64,7 @@ function parseFeed(xml) {
       fileUrl:file?file.attrs.href:null
     };
   }).filter(b=>b.id&&b.title);
-  return {title:value(feed,"title")||"Каталог LitLib",updated:value(feed,"updated"),books,nextUrl:next?.attrs.href||null,searchUrl:search?.attrs.href||null,searchType:search?.attrs.type||""};
+  const navigation=links.filter(l=>l.attrs.href&&!(l.attrs.rel||"").split(/\\s+/).some(r=>["self","next","search"].includes(r))).map(l=>({rel:l.attrs.rel||"",href:l.attrs.href,title:l.attrs.title||l.attrs.href,type:l.attrs.type||""}));\n  return {title:value(feed,"title")||"Каталог LitLib",updated:value(feed,"updated"),books,nextUrl:next?.attrs.href||null,searchUrl:search?.attrs.href||null,searchType:search?.attrs.type||"",navigation};
 }
 async function fetchLimited(url,maxBytes,accept,range) {
   let u=new URL(url);
