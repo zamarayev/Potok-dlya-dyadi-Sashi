@@ -51,8 +51,34 @@ async function gutenberg(author,title){
     return {id:"pg:"+x.id,title:clean(x.title)||"Без названия",author:(x.authors||[]).map(a=>a.name).join(", "),year:null,source:"Project Gutenberg",description:(x.languages||[]).join(", ")+" · скачиваний: "+(x.download_count||0),downloadUrl:dl,downloadFormat:epub?"EPUB":txt?"TXT":html?"HTML":null,readUrl:html||safeUrl("https://www.gutenberg.org/ebooks/"+x.id,["www.gutenberg.org"]),recordUrl:safeUrl("https://www.gutenberg.org/ebooks/"+x.id,["www.gutenberg.org"]),kind:"full",accessNote:"Полный текст из открытого каталога Project Gutenberg."};
   });
 }
+async function downloadFile(req,res){
+  const raw=String(req.body?.url||"");
+  const allowed=["www.gutenberg.org","aleph.gutenberg.org"];
+  let u;try{u=new URL(raw)}catch(e){return json(res,400,{error:"Некорректная ссылка на файл."})}
+  if(u.protocol!=="https:"||!allowed.includes(u.hostname)||u.username||u.password)return json(res,403,{error:"Загрузка с этого источника не разрешена."});
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
+  try{
+    let response=await fetch(u.href,{redirect:"manual",signal:controller.signal});
+    for(let i=0;i<4&&[301,302,303,307,308].includes(response.status);i++){
+      const location=response.headers.get("location");if(!location)throw new Error("Источник вернул пустое перенаправление.");
+      u=new URL(location,u);
+      if(u.protocol!=="https:"||!allowed.includes(u.hostname)||u.username||u.password)throw new Error("Источник перенаправил на посторонний адрес.");
+      response=await fetch(u.href,{redirect:"manual",signal:controller.signal});
+    }
+    if(!response.ok)throw new Error("Источник вернул HTTP "+response.status+".");
+    const declared=Number(response.headers.get("content-length")||0);
+    if(declared>12*1024*1024)throw new Error("Файл больше допустимого размера 12 МБ.");
+    const bytes=new Uint8Array(await response.arrayBuffer());
+    if(!bytes.length||bytes.length>12*1024*1024)throw new Error("Файл пустой или превышает лимит 12 МБ.");
+    const type=response.headers.get("content-type")||"application/octet-stream";
+    res.statusCode=200;res.setHeader("Content-Type",type);res.setHeader("Content-Length",String(bytes.length));
+    res.setHeader("Content-Disposition",'attachment; filename="book-download"');res.setHeader("Cache-Control","no-store");res.end(Buffer.from(bytes));
+  }catch(e){json(res,502,{error:String(e.message||"Не удалось получить файл.")})}
+  finally{clearTimeout(timer)}
+}
 export default async function handler(req,res){
   if(req.method!=="POST"){res.setHeader("Allow","POST");return json(res,405,{error:"Method not allowed"})}
+  if(req.body?.action==="download")return downloadFile(req,res);
   const author=clean(req.body?.author),title=clean(req.body?.title);
   if(!author&&!title)return json(res,400,{error:"Укажите автора или название книги."});
   if(author.length>180||title.length>240)return json(res,400,{error:"Слишком длинный запрос."});
