@@ -319,9 +319,10 @@ button:disabled{opacity:.4}
 <button id="file" class="main" type="button" style="width:100%">Из памяти телефона</button>
 <div class="divider" aria-hidden="true"></div>
 <p class="lab">Из онлайн-источника</p>
-<input id="bookurl" type="url" inputmode="url" autocomplete="url" placeholder="Вставь ссылку на страницу книги" aria-label="Ссылка на онлайн-источник" disabled>
-<button id="urlimport" type="button" style="width:100%" disabled>Загрузить книгу по ссылке</button>
-<p class="hint" id="urlmsg">Автоматическая загрузка по ссылке пока не подключена: Litlib ограничивает автоматический доступ. Не будем показывать неработающую кнопку как готовую функцию.</p>
+<input id="bookurl" type="url" inputmode="url" autocomplete="url" placeholder="Вставь ссылку на страницу книги Litlib" aria-label="Ссылка на онлайн-источник">
+<button id="urlimport" class="main" type="button" style="width:100%">Загрузить книгу по ссылке</button>
+<button id="urlcancel" type="button" style="width:100%;margin-top:8px" hidden>Отменить загрузку</button>
+<p class="hint" id="urlmsg">Сейчас поддерживается Litlib. Загрузка идёт порциями; книга попадёт в библиотеку только после проверки всех страниц.</p>
 <details>
 <summary>Вставить текст страниц вручную (временный способ)</summary>
 <p class="hint">Можно вставить несколько страниц подряд. Номера страниц проверяются; меню и навигация удаляются, подписи к рисункам сохраняются. Неполный фрагмент будет явно обозначен.</p>
@@ -502,6 +503,60 @@ $('litlibload').onclick=async()=>{
 };
 $('file').onclick=()=>$('fi').click();
 $('addbook-open').onclick=()=>{const panel=$('addbook');panel.open=true;panel.scrollIntoView({behavior:'smooth',block:'center'});};
+
+let onlineImportController=null;
+$('urlcancel').onclick=()=>{if(onlineImportController)onlineImportController.abort()};
+$('urlimport').onclick=async()=>{
+  const input=$('bookurl'),status=$('urlmsg'),button=$('urlimport'),cancel=$('urlcancel');
+  const raw=input.value.trim();
+  if(!raw){status.textContent='Вставь ссылку на страницу книги Litlib.';input.focus();return}
+  let parsedUrl;
+  try{parsedUrl=new URL(raw)}catch(e){status.textContent='Проверь ссылку: адрес распознать не удалось.';return}
+  if(parsedUrl.protocol!=='https:'||!['litlib.net','www.litlib.net'].includes(parsedUrl.hostname)||!/^\/bk\/\d+\/read\/\d+\/?$/.test(parsedUrl.pathname)){
+    status.textContent='Пока поддерживаются публичные ссылки Litlib вида https://www.litlib.net/bk/ID/read/НОМЕР.';return
+  }
+  const bookId=parsedUrl.pathname.match(/^\/bk\/(\d+)\/read\//)[1];
+  const controller=new AbortController();onlineImportController=controller;
+  button.disabled=true;cancel.hidden=false;input.disabled=true;
+  const pages=[];let total=0,title='',nextPage=1;
+  try{
+    while(!total||nextPage<=total){
+      status.textContent='Получаю страницы '+nextPage+(total?' из '+total:'')+'…';
+      const response=await fetch('/api/import',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({url:raw,fromPage:nextPage,limit:5}),
+        signal:controller.signal
+      });
+      let data={};try{data=await response.json()}catch(e){}
+      if(!response.ok)throw new Error(data.error||('Ошибка загрузки (HTTP '+response.status+').'));
+      if(!Array.isArray(data.pages)||!data.pages.length||!Number.isSafeInteger(data.total)||data.total<1||data.total>2000)throw new Error('Источник не сообщил проверяемое число страниц. Книга не сохранена.');
+      if(total&&total!==data.total)throw new Error('Число страниц изменилось во время загрузки. Книга не сохранена.');
+      total=data.total;if(data.title&&!title)title=data.title;
+      for(const p of data.pages){
+        if(p.page!==pages.length+1||typeof p.text!=='string'||p.text.trim().length<1)throw new Error('Нарушен порядок или отсутствует текст страницы '+(pages.length+1)+'. Книга не сохранена.');
+        pages.push(p);
+      }
+      nextPage=data.nextPage;
+      if(pages.length>total)throw new Error('Источник вернул больше страниц, чем заявлено.');
+      status.textContent='Получено '+pages.length+' из '+total+' страниц ('+Math.round(pages.length/total*100)+'%).';
+      if(data.done)break;
+      if(nextPage<=pages.length)throw new Error('Загрузчик не продвинулся к следующей странице.');
+    }
+    if(pages.length!==total||pages.some((p,i)=>p.page!==i+1))throw new Error('Проверка целостности не пройдена: получено '+pages.length+' из '+total+' страниц. Книга не сохранена.');
+    const list=pages.map(p=>({t:'Страница '+p.page,text:p.text}));
+    const finalTitle=(title||'Книга Litlib '+bookId).replace(/\s+/g,' ').trim();
+    const id='online|litlib|'+bookId+'|'+pages.length;
+    await openParsed(id,finalTitle,list);
+    status.textContent='Готово: загружены и проверены все '+pages.length+' страниц. Книга добавлена в библиотеку.';
+    $('msg').textContent='Открыто: '+finalTitle+' · страниц: '+pages.length;
+  }catch(err){
+    if(err.name==='AbortError')status.textContent='Загрузка отменена. Неполная книга не сохранена.';
+    else status.textContent='Не удалось импортировать: '+err.message;
+  }finally{
+    onlineImportController=null;button.disabled=false;cancel.hidden=true;input.disabled=false;
+  }
+};
+
 $('shelf').onclick=async()=>{const lib=$('lib');await renderList();lib.open=!lib.open;if(lib.open)requestAnimationFrame(()=>lib.scrollIntoView({behavior:'smooth',block:'nearest'}));};
 function mk(k){const s=document.createElement('span'),w=words[k];
   s.textContent=w;
