@@ -10,7 +10,14 @@ async function get(url){
   }finally{clearTimeout(timer)}
 }
 function safeUrl(value,hosts){
-  try{const u=new URL(value);return u.protocol==="https:"&&hosts.includes(u.hostname)?u.href:null}catch(e){return null}
+  try{const u=new URL(value);return u.protocol==="https:"&&hosts.includes(u.hostname)&&!u.username&&!u.password&&(!u.port||u.port==="443")?u.href:null}catch(e){return null}
+}
+function safeGutenbergDownload(value){
+  const url=safeUrl(value,["www.gutenberg.org","aleph.gutenberg.org"]);
+  if(!url)return null;
+  const u=new URL(url);
+  return /^\\/cache\\/epub\\/\\d+\\/[^/]+\\.(?:epub|txt|html?)$/i.test(u.pathname)||
+    /^\\/ebooks\\/\\d+\\.(?:epub(?:\\.images|\\.noimages)?|txt(?:\\.utf-8)?|html(?:\\.images)?)$/i.test(u.pathname)?url:null;
 }
 function clean(v){return String(v||"").replace(/<[^>]*>/g," ").replace(/\\s+/g," ").trim().slice(0,600)}
 async function openLibrary(author,title){
@@ -44,25 +51,34 @@ async function gutenberg(author,title){
   const d=await get("https://gutendex.com/books?"+new URLSearchParams({search:q}));
   return (d.results||[]).map(x=>{
     const f=x.formats||{};
-    const epub=safeUrl(f["application/epub+zip"],["www.gutenberg.org","aleph.gutenberg.org"]);
-    const txt=safeUrl(f["text/plain; charset=utf-8"]||f["text/plain; charset=us-ascii"]||f["text/plain"],["www.gutenberg.org","aleph.gutenberg.org"]);
-    const html=safeUrl(f["text/html; charset=utf-8"]||f["text/html"],["www.gutenberg.org","aleph.gutenberg.org"]);
+    const epub=safeGutenbergDownload(f["application/epub+zip"]);
+    const txt=safeGutenbergDownload(f["text/plain; charset=utf-8"]||f["text/plain; charset=us-ascii"]||f["text/plain"]);
+    const html=safeGutenbergDownload(f["text/html; charset=utf-8"]||f["text/html"]);
     const dl=epub||txt||html;
     return {id:"pg:"+x.id,title:clean(x.title)||"Без названия",author:(x.authors||[]).map(a=>a.name).join(", "),year:null,source:"Project Gutenberg",description:(x.languages||[]).join(", ")+" · скачиваний: "+(x.download_count||0),downloadUrl:dl,downloadFormat:epub?"EPUB":txt?"TXT":html?"HTML":null,readUrl:html||safeUrl("https://www.gutenberg.org/ebooks/"+x.id,["www.gutenberg.org"]),recordUrl:safeUrl("https://www.gutenberg.org/ebooks/"+x.id,["www.gutenberg.org"]),kind:"full",accessNote:"Полный текст из открытого каталога Project Gutenberg."};
   });
 }
+async function wikisource(author,title){
+  const q=[title,author].filter(Boolean).join(" ");
+  if(!q)return [];
+  const params=new URLSearchParams({action:"query",generator:"search",gsrsearch:q,gsrlimit:"8",prop:"extracts|info",exintro:"1",explaintext:"1",inprop:"url",format:"json",formatversion:"2"});
+  const d=await get("https://ru.wikisource.org/w/api.php?"+params.toString());
+  return ((d.query&&d.query.pages)||[]).map(p=>{
+    const read=safeUrl(p.fullurl,["ru.wikisource.org"]);
+    return {id:"ws:"+p.pageid,title:clean(p.title)||"Без названия",author:"",year:null,source:"Викитека",description:clean(p.extract),downloadUrl:null,downloadFormat:null,readUrl:read,recordUrl:read,kind:"read",accessNote:"Текст размещён в Викитеке; полноту произведения проверь на странице."};
+  }).filter(x=>x.title&&x.readUrl);
+}
 async function downloadFile(req,res){
   const raw=String(req.body?.url||"");
-  const allowed=["www.gutenberg.org","aleph.gutenberg.org"];
   let u;try{u=new URL(raw)}catch(e){return json(res,400,{error:"Некорректная ссылка на файл."})}
-  if(u.protocol!=="https:"||!allowed.includes(u.hostname)||u.username||u.password)return json(res,403,{error:"Загрузка с этого источника не разрешена."});
+  if(!safeGutenbergDownload(u.href))return json(res,403,{error:"Разрешены только опубликованные файлы Project Gutenberg."});
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
   try{
     let response=await fetch(u.href,{redirect:"manual",signal:controller.signal});
     for(let i=0;i<4&&[301,302,303,307,308].includes(response.status);i++){
       const location=response.headers.get("location");if(!location)throw new Error("Источник вернул пустое перенаправление.");
       u=new URL(location,u);
-      if(u.protocol!=="https:"||!allowed.includes(u.hostname)||u.username||u.password)throw new Error("Источник перенаправил на посторонний адрес.");
+      if(!safeGutenbergDownload(u.href))throw new Error("Источник перенаправил на адрес вне разрешённых файлов Gutenberg.");
       response=await fetch(u.href,{redirect:"manual",signal:controller.signal});
     }
     if(!response.ok)throw new Error("Источник вернул HTTP "+response.status+".");
@@ -82,7 +98,7 @@ export default async function handler(req,res){
   const author=clean(req.body?.author),title=clean(req.body?.title);
   if(!author&&!title)return json(res,400,{error:"Укажите автора или название книги."});
   if(author.length>180||title.length>240)return json(res,400,{error:"Слишком длинный запрос."});
-  const tasks=[["Open Library",()=>openLibrary(author,title)],["Google Books",()=>googleBooks(author,title)],["Project Gutenberg",()=>gutenberg(author,title)]];
+  const tasks=[["Open Library",()=>openLibrary(author,title)],["Google Books",()=>googleBooks(author,title)],["Project Gutenberg",()=>gutenberg(author,title)],["Викитека",()=>wikisource(author,title)]];
   const settled=await Promise.allSettled(tasks.map(t=>t[1]()));
   const results=[],sources=[];
   settled.forEach((s,i)=>{
