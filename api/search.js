@@ -1,111 +1,204 @@
-// Multi-source book discovery. Only explicitly public full-text files are marked downloadable.
+// Search public book catalogs. Full-file downloads are limited to explicitly published Project Gutenberg files.
 const TIMEOUT_MS = 10000;
-function json(res,status,data){res.statusCode=status;res.setHeader("Content-Type","application/json; charset=utf-8");res.setHeader("Cache-Control","no-store");res.end(JSON.stringify(data))}
-async function get(url){
-  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),TIMEOUT_MS);
-  try{
-    const r=await fetch(url,{signal:controller.signal,headers:{"Accept":"application/json"}});
-    if(!r.ok)throw new Error("HTTP "+r.status);
-    return await r.json();
-  }finally{clearTimeout(timer)}
+const CHUNK_BYTES = 2 * 1024 * 1024;
+const MAX_FILE_BYTES = 20 * 1024 * 1024;
+
+function json(res, status, data) {
+  res.statusCode = status;
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.setHeader("Cache-Control", "no-store");
+  res.end(JSON.stringify(data));
 }
-function safeUrl(value,hosts){
-  try{const u=new URL(value);return u.protocol==="https:"&&hosts.includes(u.hostname)&&!u.username&&!u.password&&(!u.port||u.port==="443")?u.href:null}catch(e){return null}
+async function get(url) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    const response = await fetch(url, { signal: controller.signal, headers: { Accept: "application/json" } });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    return await response.json();
+  } finally { clearTimeout(timer); }
 }
-function safeGutenbergDownload(value){
-  const url=safeUrl(value,["www.gutenberg.org","aleph.gutenberg.org"]);
-  if(!url)return null;
-  const u=new URL(url);
-  return /^\\/cache\\/epub\\/\\d+\\/[^/]+\\.(?:epub|txt|html?)$/i.test(u.pathname)||
-    /^\\/ebooks\\/\\d+\\.(?:epub(?:\\.images|\\.noimages)?|txt(?:\\.utf-8)?|html(?:\\.images)?)$/i.test(u.pathname)?url:null;
+function safeUrl(value, hosts) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && hosts.includes(url.hostname) && !url.username && !url.password && (!url.port || url.port === "443") ? url.href : null;
+  } catch (_) { return null; }
 }
-function clean(v){return String(v||"").replace(/<[^>]*>/g," ").replace(/\\s+/g," ").trim().slice(0,600)}
-async function openLibrary(author,title){
-  const p=new URLSearchParams({limit:"10",fields:"key,title,author_name,first_publish_year,edition_count,has_fulltext,ia,cover_i"});
-  if(title)p.set("title",title);if(author)p.set("author",author);
-  if(!title&&!author)throw new Error("Введите автора или название");
-  const d=await get("https://openlibrary.org/search.json?"+p);
-  return (d.docs||[]).map(x=>{
-    const work=safeUrl("https://openlibrary.org"+(x.key||""),["openlibrary.org"]);
-    const ia=Array.isArray(x.ia)?x.ia[0]:null;
-    const read=ia?safeUrl("https://archive.org/details/"+encodeURIComponent(ia),["archive.org"]):work;
-    return {id:"ol:"+x.key,title:clean(x.title)||"Без названия",author:(x.author_name||[]).join(", "),year:x.first_publish_year||null,source:"Open Library",description:x.edition_count?("Изданий в каталоге: "+x.edition_count):"",downloadUrl:null,readUrl:read,recordUrl:work,kind:x.has_fulltext?"read":"catalog",accessNote:x.has_fulltext?"Есть цифровая копия; условия чтения и выдачи зависят от экземпляра.":"В каталоге есть описание, полный текст не подтверждён."};
+function safeGutenbergFile(value) {
+  const href = safeUrl(value, ["www.gutenberg.org", "aleph.gutenberg.org"]);
+  if (!href) return null;
+  const url = new URL(href);
+  const cachePath = /^\/cache\/epub\/\d+\/[^/]+\.(?:epub|txt|html?)$/i.test(url.pathname);
+  const ebookPath = /^\/ebooks\/\d+\.(?:epub(?:\.images|\.noimages)?|txt(?:\.utf-8)?|html(?:\.images)?)$/i.test(url.pathname);
+  return cachePath || ebookPath ? href : null;
+}
+function clean(value, max = 600) {
+  return String(value || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+}
+async function openLibrary(author, title) {
+  const params = new URLSearchParams({ limit: "10", fields: "key,title,author_name,first_publish_year,edition_count,has_fulltext,ia" });
+  if (title) params.set("title", title);
+  if (author) params.set("author", author);
+  const data = await get("https://openlibrary.org/search.json?" + params);
+  return (data.docs || []).map(item => {
+    const record = safeUrl("https://openlibrary.org" + (item.key || ""), ["openlibrary.org"]);
+    const archiveId = Array.isArray(item.ia) ? item.ia[0] : null;
+    const read = archiveId ? safeUrl("https://archive.org/details/" + encodeURIComponent(archiveId), ["archive.org"]) : record;
+    return {
+      id: "ol:" + item.key, title: clean(item.title) || "Без названия",
+      author: (item.author_name || []).join(", "), year: item.first_publish_year || null,
+      source: "Open Library", description: item.edition_count ? "Изданий в каталоге: " + item.edition_count : "",
+      downloadUrl: null, readUrl: read, recordUrl: record,
+      kind: item.has_fulltext ? "read" : "catalog",
+      accessNote: item.has_fulltext ? "Есть цифровая копия; условия чтения и выдачи зависят от экземпляра." : "В каталоге есть описание, полный текст не подтверждён."
+    };
   });
 }
-async function googleBooks(author,title){
-  const terms=[title&&"intitle:"+title,author&&"inauthor:"+author].filter(Boolean).join(" ");
-  if(!terms)return [];
-  const p=new URLSearchParams({q:terms,maxResults:"10",printType:"books",country:"UA"});
-  const d=await get("https://www.googleapis.com/books/v1/volumes?"+p);
-  return (d.items||[]).map(x=>{
-    const v=x.volumeInfo||{},a=x.accessInfo||{},sale=x.saleInfo||{};
-    const full=a.viewability==="ALL_PAGES"||a.accessViewStatus==="FULL_PUBLIC_DOMAIN";
-    const epub=full&&a.epub?.isAvailable?safeUrl(a.epub.downloadLink,["books.google.com"]):null;
-    const pdf=full&&a.pdf?.isAvailable?safeUrl(a.pdf.downloadLink,["books.google.com"]):null;
-    return {id:"gb:"+x.id,title:clean(v.title)||"Без названия",author:(v.authors||[]).join(", "),year:(v.publishedDate||"").slice(0,4)||null,source:"Google Книги",description:clean(v.description),downloadUrl:null,downloadFormat:null,readUrl:safeUrl(a.webReaderLink,["books.google.com"]),recordUrl:safeUrl(v.infoLink,["books.google.com"])||"https://books.google.com/",kind:full?"full":a.viewability==="PARTIAL"?"preview":sale.saleability==="FOR_SALE"?"purchase":"catalog",accessNote:full?"Полный просмотр разрешён; загрузка доступна только если Google опубликовал файл.":a.viewability==="PARTIAL"?"Доступен только ознакомительный просмотр.":sale.saleability==="FOR_SALE"?"Доступно для покупки.":"Полный просмотр не подтверждён."};
+async function googleBooks(author, title) {
+  const terms = [title && "intitle:" + title, author && "inauthor:" + author].filter(Boolean).join(" ");
+  const params = new URLSearchParams({ q: terms, maxResults: "10", printType: "books", country: "UA" });
+  const data = await get("https://www.googleapis.com/books/v1/volumes?" + params);
+  return (data.items || []).map(item => {
+    const volume = item.volumeInfo || {}, access = item.accessInfo || {}, sale = item.saleInfo || {};
+    const full = access.viewability === "ALL_PAGES" || access.accessViewStatus === "FULL_PUBLIC_DOMAIN";
+    return {
+      id: "gb:" + item.id, title: clean(volume.title) || "Без названия",
+      author: (volume.authors || []).join(", "), year: (volume.publishedDate || "").slice(0, 4) || null,
+      source: "Google Книги", description: clean(volume.description),
+      downloadUrl: null, downloadFormat: null,
+      readUrl: safeUrl(access.webReaderLink, ["books.google.com"]),
+      recordUrl: safeUrl(volume.infoLink, ["books.google.com"]) || "https://books.google.com/",
+      kind: full ? "full" : access.viewability === "PARTIAL" ? "preview" : sale.saleability === "FOR_SALE" ? "purchase" : "catalog",
+      accessNote: full ? "Полный просмотр отмечен Google; прямой файл для импорта не предоставлен." :
+        access.viewability === "PARTIAL" ? "Доступен только ознакомительный просмотр." :
+        sale.saleability === "FOR_SALE" ? "Книгу можно приобрести у Google." : "Полный просмотр не подтверждён."
+    };
   });
 }
-async function gutenberg(author,title){
-  const q=[author,title].filter(Boolean).join(" ");
-  if(!q)return [];
-  const d=await get("https://gutendex.com/books?"+new URLSearchParams({search:q}));
-  return (d.results||[]).map(x=>{
-    const f=x.formats||{};
-    const epub=safeGutenbergDownload(f["application/epub+zip"]);
-    const txt=safeGutenbergDownload(f["text/plain; charset=utf-8"]||f["text/plain; charset=us-ascii"]||f["text/plain"]);
-    const html=safeGutenbergDownload(f["text/html; charset=utf-8"]||f["text/html"]);
-    const dl=epub||txt||html;
-    return {id:"pg:"+x.id,title:clean(x.title)||"Без названия",author:(x.authors||[]).map(a=>a.name).join(", "),year:null,source:"Project Gutenberg",description:(x.languages||[]).join(", ")+" · скачиваний: "+(x.download_count||0),downloadUrl:dl,downloadFormat:epub?"EPUB":txt?"TXT":html?"HTML":null,readUrl:html||safeUrl("https://www.gutenberg.org/ebooks/"+x.id,["www.gutenberg.org"]),recordUrl:safeUrl("https://www.gutenberg.org/ebooks/"+x.id,["www.gutenberg.org"]),kind:"full",accessNote:"Полный текст из открытого каталога Project Gutenberg."};
+async function gutenberg(author, title) {
+  const query = [author, title].filter(Boolean).join(" ");
+  const data = await get("https://gutendex.com/books?" + new URLSearchParams({ search: query }));
+  return (data.results || []).map(item => {
+    const formats = item.formats || {};
+    const epub = safeGutenbergFile(formats["application/epub+zip"]);
+    const txt = safeGutenbergFile(formats["text/plain; charset=utf-8"] || formats["text/plain; charset=us-ascii"] || formats["text/plain"]);
+    const html = safeGutenbergFile(formats["text/html; charset=utf-8"] || formats["text/html"]);
+    const download = epub || txt || html;
+    const read = safeGutenbergFile(formats["text/html; charset=utf-8"] || formats["text/html"]);
+    return {
+      id: "pg:" + item.id, title: clean(item.title) || "Без названия",
+      author: (item.authors || []).map(a => a.name).join(", "), year: null,
+      source: "Project Gutenberg",
+      description: (item.languages || []).join(", ") + " · скачиваний: " + (item.download_count || 0),
+      downloadUrl: download, downloadFormat: epub ? "EPUB" : txt ? "TXT" : html ? "HTML" : null,
+      readUrl: read || safeUrl("https://www.gutenberg.org/ebooks/" + item.id, ["www.gutenberg.org"]),
+      recordUrl: safeUrl("https://www.gutenberg.org/ebooks/" + item.id, ["www.gutenberg.org"]),
+      kind: download ? "full" : "catalog",
+      accessNote: download ? "Полный файл опубликован в открытом каталоге Project Gutenberg." : "Карточка книги; файл для загрузки не найден."
+    };
   });
 }
-async function wikisource(author,title){
-  const q=[title,author].filter(Boolean).join(" ");
-  if(!q)return [];
-  const params=new URLSearchParams({action:"query",generator:"search",gsrsearch:q,gsrlimit:"8",prop:"extracts|info",exintro:"1",explaintext:"1",inprop:"url",format:"json",formatversion:"2"});
-  const d=await get("https://ru.wikisource.org/w/api.php?"+params.toString());
-  return ((d.query&&d.query.pages)||[]).map(p=>{
-    const read=safeUrl(p.fullurl,["ru.wikisource.org"]);
-    return {id:"ws:"+p.pageid,title:clean(p.title)||"Без названия",author:"",year:null,source:"Викитека",description:clean(p.extract),downloadUrl:null,downloadFormat:null,readUrl:read,recordUrl:read,kind:"read",accessNote:"Текст размещён в Викитеке; полноту произведения проверь на странице."};
-  }).filter(x=>x.title&&x.readUrl);
+async function wikisource(author, title) {
+  const query = [title, author].filter(Boolean).join(" ");
+  const params = new URLSearchParams({
+    action: "query", generator: "search", gsrsearch: query, gsrlimit: "8",
+    prop: "extracts|info", exintro: "1", explaintext: "1", inprop: "url",
+    format: "json", formatversion: "2"
+  });
+  const data = await get("https://ru.wikisource.org/w/api.php?" + params);
+  return ((data.query && data.query.pages) || []).map(page => {
+    const read = safeUrl(page.fullurl, ["ru.wikisource.org"]);
+    return {
+      id: "ws:" + page.pageid, title: clean(page.title) || "Без названия",
+      author: "", year: null, source: "Викитека", description: clean(page.extract),
+      downloadUrl: null, readUrl: read, recordUrl: read, kind: "read",
+      accessNote: "Текст размещён в Викитеке; полноту произведения проверь на странице."
+    };
+  }).filter(item => item.title && item.readUrl);
 }
-async function downloadFile(req,res){
-  const raw=String(req.body?.url||"");
-  let u;try{u=new URL(raw)}catch(e){return json(res,400,{error:"Некорректная ссылка на файл."})}
-  if(!safeGutenbergDownload(u.href))return json(res,403,{error:"Разрешены только опубликованные файлы Project Gutenberg."});
-  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
-  try{
-    let response=await fetch(u.href,{redirect:"manual",signal:controller.signal});
-    for(let i=0;i<4&&[301,302,303,307,308].includes(response.status);i++){
-      const location=response.headers.get("location");if(!location)throw new Error("Источник вернул пустое перенаправление.");
-      u=new URL(location,u);
-      if(!safeGutenbergDownload(u.href))throw new Error("Источник перенаправил на адрес вне разрешённых файлов Gutenberg.");
-      response=await fetch(u.href,{redirect:"manual",signal:controller.signal});
+async function downloadFile(req, res) {
+  let url;
+  try { url = new URL(String(req.body?.url || "")); }
+  catch (_) { return json(res, 400, { error: "Некорректная ссылка на файл." }); }
+  if (!safeGutenbergFile(url.href)) return json(res, 403, { error: "Разрешены только опубликованные файлы Project Gutenberg." });
+  const start = Number.isSafeInteger(req.body?.start) && req.body.start >= 0 ? req.body.start : 0;
+  const end = Math.min(start + CHUNK_BYTES - 1, Number.isSafeInteger(req.body?.end) && req.body.end >= start ? req.body.end : start + CHUNK_BYTES - 1);
+  if (start >= MAX_FILE_BYTES) return json(res, 413, { error: "Файл превышает лимит 20 МБ." });
+  const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    let response, current = url;
+    for (let i = 0; i <= 3; i++) {
+      response = await fetch(current.href, { redirect: "manual", signal: controller.signal, headers: { Range: "bytes=" + start + "-" + end } });
+      if (![301, 302, 303, 307, 308].includes(response.status)) break;
+      const location = response.headers.get("location");
+      if (!location) throw new Error("Источник вернул пустое перенаправление.");
+      current = new URL(location, current);
+      if (!safeGutenbergFile(current.href)) throw new Error("Перенаправление за пределы разрешённых файлов Gutenberg остановлено.");
     }
-    if(!response.ok)throw new Error("Источник вернул HTTP "+response.status+".");
-    const declared=Number(response.headers.get("content-length")||0);
-    if(declared>4*1024*1024)throw new Error("Файл больше допустимого размера 4 МБ.");
-    const bytes=new Uint8Array(await response.arrayBuffer());
-    if(!bytes.length||bytes.length>4*1024*1024)throw new Error("Файл пустой или превышает лимит 4 МБ.");
-    const type=response.headers.get("content-type")||"application/octet-stream";
-    res.statusCode=200;res.setHeader("Content-Type",type);res.setHeader("Content-Length",String(bytes.length));
-    res.setHeader("Content-Disposition",'attachment; filename="book-download"');res.setHeader("Cache-Control","no-store");res.end(Buffer.from(bytes));
-  }catch(e){json(res,502,{error:String(e.message||"Не удалось получить файл.")})}
-  finally{clearTimeout(timer)}
+    if (!response.ok && response.status !== 206) throw new Error("Источник вернул HTTP " + response.status + ".");
+    const reader = response.body && response.body.getReader ? response.body.getReader() : null;
+    const chunks = []; let size = 0;
+    if (reader) {
+      while (true) {
+        const part = await reader.read(); if (part.done) break;
+        size += part.value.byteLength;
+        const limit = response.status === 206 ? CHUNK_BYTES : 4 * 1024 * 1024;
+        if (size > limit) { await reader.cancel(); throw new Error("Источник не поддерживает безопасную загрузку файла частями."); }
+        chunks.push(part.value);
+      }
+    } else {
+      const bytes = new Uint8Array(await response.arrayBuffer()); size = bytes.byteLength;
+      if (size > 4 * 1024 * 1024) throw new Error("Источник не поддерживает безопасную загрузку файла частями.");
+      chunks.push(bytes);
+    }
+    const bytes = new Uint8Array(size); let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    let total = null, actualStart = start;
+    const contentRange = response.headers.get("content-range") || "";
+    if (contentRange) {
+      const match = contentRange.match(/^bytes (\d+)-(\d+)\/(\d+)$/i);
+      if (!match) throw new Error("Источник вернул некорректный диапазон файла.");
+      actualStart = Number(match[1]); total = Number(match[3]);
+      if (actualStart !== start || Number(match[2]) - actualStart + 1 !== size) throw new Error("Получен неполный фрагмент файла.");
+    } else if (response.status === 200) {
+      if (start !== 0) throw new Error("Источник не поддерживает продолжение загрузки частями.");
+      total = size;
+    }
+    if (total !== null && total > MAX_FILE_BYTES) throw new Error("Файл превышает лимит 20 МБ.");
+    res.statusCode = response.status === 206 ? 206 : 200;
+    res.setHeader("Content-Type", response.headers.get("content-type") || "application/octet-stream");
+    res.setHeader("Content-Length", String(size));
+    res.setHeader("X-File-Start", String(actualStart));
+    if (total !== null) res.setHeader("X-File-Size", String(total));
+    res.setHeader("X-File-Done", String(total !== null && actualStart + size >= total));
+    res.setHeader("Cache-Control", "no-store");
+    res.end(Buffer.from(bytes));
+  } catch (error) {
+    json(res, 502, { error: error && error.name === "AbortError" ? "Загрузка не успела завершиться." : String(error.message || "Не удалось получить файл.") });
+  } finally { clearTimeout(timer); }
 }
-export default async function handler(req,res){
-  if(req.method!=="POST"){res.setHeader("Allow","POST");return json(res,405,{error:"Method not allowed"})}
-  if(req.body?.action==="download")return downloadFile(req,res);
-  const author=clean(req.body?.author),title=clean(req.body?.title);
-  if(!author&&!title)return json(res,400,{error:"Укажите автора или название книги."});
-  if(author.length>180||title.length>240)return json(res,400,{error:"Слишком длинный запрос."});
-  const tasks=[["Open Library",()=>openLibrary(author,title)],["Google Books",()=>googleBooks(author,title)],["Project Gutenberg",()=>gutenberg(author,title)],["Викитека",()=>wikisource(author,title)]];
-  const settled=await Promise.allSettled(tasks.map(t=>t[1]()));
-  const results=[],sources=[];
-  settled.forEach((s,i)=>{
-    if(s.status==="fulfilled"){results.push(...s.value);sources.push({name:tasks[i][0],ok:true,count:s.value.length})}
-    else sources.push({name:tasks[i][0],ok:false,error:String(s.reason?.message||"Источник временно недоступен").slice(0,160)});
+export default async function handler(req, res) {
+  if (req.method !== "POST") { res.setHeader("Allow", "POST"); return json(res, 405, { error: "Method not allowed" }); }
+  if (req.body?.action === "download") return downloadFile(req, res);
+  const author = clean(req.body?.author, 180), title = clean(req.body?.title, 240);
+  if (!author && !title) return json(res, 400, { error: "Укажите автора или название книги." });
+  const tasks = [
+    ["Open Library", () => openLibrary(author, title)],
+    ["Google Books", () => googleBooks(author, title)],
+    ["Project Gutenberg", () => gutenberg(author, title)],
+    ["Викитека", () => wikisource(author, title)]
+  ];
+  const settled = await Promise.allSettled(tasks.map(task => task[1]()));
+  const results = [], sources = [];
+  settled.forEach((result, index) => {
+    if (result.status === "fulfilled") { results.push(...result.value); sources.push({ name: tasks[index][0], ok: true, count: result.value.length }); }
+    else sources.push({ name: tasks[index][0], ok: false, error: String(result.reason?.message || "Источник временно недоступен").slice(0, 160) });
   });
-  const seen=new Set(),unique=results.filter(x=>{const k=(x.source+"|"+x.title+"|"+x.author).toLocaleLowerCase();if(seen.has(k))return false;seen.add(k);return true});
-  unique.sort((a,b)=>(a.downloadUrl?0:1)-(b.downloadUrl?0:1)||(a.kind==="full"?0:1)-(b.kind==="full"?0:1));
-  return json(res,200,{results:unique.slice(0,30),sources,query:{author,title}});
+  const seen = new Set();
+  const unique = results.filter(item => {
+    const key = (item.source + "|" + item.title + "|" + item.author).toLocaleLowerCase();
+    if (seen.has(key)) return false; seen.add(key); return true;
+  });
+  unique.sort((a, b) => (a.downloadUrl ? 0 : 1) - (b.downloadUrl ? 0 : 1) || (a.kind === "full" ? 0 : 1) - (b.kind === "full" ? 0 : 1));
+  return json(res, 200, { results: unique.slice(0, 30), sources, query: { author, title } });
 }
