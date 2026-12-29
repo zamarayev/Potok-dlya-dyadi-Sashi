@@ -322,6 +322,7 @@ button:disabled{opacity:.4}
 <input id="opdsurl" type="url" inputmode="url" autocomplete="url" value="https://fb.litlib.net/top" placeholder="Ссылка на каталог Litlib" aria-label="Ссылка на каталог Litlib">
 <input id="opdsquery" type="search" placeholder="Поиск по названию или автору" aria-label="Поиск книг в каталоге">
 <button id="opdsload" type="button" style="width:100%">Найти книги в каталоге</button>
+<button id="opdsallsearch" type="button" style="width:100%;margin-top:6px">Искать по всем разделам Litlib</button>
 <p class="hint" id="opdsmsg">Каталог будет загружаться по страницам. Фильтр ищет по названию и автору среди загруженных записей. Можно переходить по разделам, которые Litlib публикует в каталоге. Для загрузки нужны прямые ссылки на FB2.ZIP.</p>
 <div id="opdslist" aria-live="polite"></div>
 <div class="divider" aria-hidden="true"></div>
@@ -567,26 +568,48 @@ $('urlimport').onclick=async()=>{
 
 let opdsBooks=[];
 let opdsNavigation=[];
-async function loadOpdsCatalog(startUrl){
-  const button=$('opdsload'),status=$('opdsmsg'),list=$('opdslist'),query=$('opdsquery').value.trim();
-  button.disabled=true;list.textContent='';opdsBooks=[];opdsNavigation=[];
+async function loadOpdsCatalog(startUrl,allSections=false){
+  const button=$('opdsload'),allButton=$('opdsallsearch'),status=$('opdsmsg'),list=$('opdslist'),query=$('opdsquery').value.trim();
+  button.disabled=true;if(allButton)allButton.disabled=true;list.textContent='';opdsBooks=[];opdsNavigation=[];
   try{
-    const seen=new Set();let next=startUrl,pages=0;
-    while(next&&pages<20&&opdsBooks.length<500){
-      status.textContent='Читаю каталог: страница '+(pages+1)+'…';
-      const response=await fetch('/api/opds',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'catalog',url:next})});
+    const seenUrls=new Set(),seenBooks=new Set(),queue=[startUrl];
+    let pages=0,root=true;
+    const maxFeeds=allSections?40:20,maxBooks=allSections?1000:500;
+    while(queue.length&&pages<maxFeeds&&opdsBooks.length<maxBooks){
+      const current=queue.shift();
+      let currentUrl;
+      try{currentUrl=new URL(current)}catch(e){throw new Error('Каталог содержит некорректную ссылку.')}
+      if(currentUrl.protocol!=='https:'||currentUrl.hostname!=='fb.litlib.net'||currentUrl.username||currentUrl.password||currentUrl.port&&currentUrl.port!=='443')throw new Error('Переход за пределы безопасного каталога Litlib запрещён.');
+      if(seenUrls.has(currentUrl.href))continue;
+      seenUrls.add(currentUrl.href);
+      status.textContent=allSections?'Проверяю разделы Litlib: '+(pages+1)+'…':'Читаю каталог: страница '+(pages+1)+'…';
+      const response=await fetch('/api/opds',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'catalog',url:currentUrl.href,...(!allSections&&root&&query?{query}:{})})});
       const data=await response.json();if(!response.ok)throw new Error(data.error||'Не удалось прочитать каталог.');
-      if(pages===0&&Array.isArray(data.navigation))opdsNavigation=data.navigation;
+      if(root&&Array.isArray(data.navigation))opdsNavigation=data.navigation;
       for(const book of (Array.isArray(data.books)?data.books:[])){
         const key=book.id||book.title+'|'+book.author;
-        if(!seen.has(key)){seen.add(key);opdsBooks.push(book)}
+        if(!seenBooks.has(key)){seenBooks.add(key);opdsBooks.push(book)}
       }
-      pages++;next=data.nextUrl?new URL(data.nextUrl,next).href:null;
-      if(next){const parsedNext=new URL(next);if(parsedNext.protocol!=='https:'||parsedNext.hostname!=='fb.litlib.net')throw new Error('Ссылка продолжения каталога ведёт на другой сайт.')}
+      const next=data.nextUrl?new URL(data.nextUrl,currentUrl).href:null;
+      if(next&&!seenUrls.has(next))queue.push(next);
+      if(allSections&&Array.isArray(data.navigation)){
+        for(const link of data.navigation){
+          if(!link.href)continue;
+          try{
+            const target=new URL(link.href,currentUrl);
+            if(target.protocol==='https:'&&target.hostname==='fb.litlib.net'&&!target.username&&!target.password&&(!target.port||target.port==='443')&&!seenUrls.has(target.href))queue.push(target.href);
+          }catch(e){}
+        }
+      }
+      pages++;root=false;
     }
     const filtered=query?opdsBooks.filter(book=>(book.title+' '+book.author+' '+book.summary).toLocaleLowerCase().includes(query.toLocaleLowerCase())):opdsBooks;
     const available=filtered.filter(book=>book.fileUrl);
-    status.textContent='В разделе загружено записей: '+opdsBooks.length+'. По вашему фильтру: '+filtered.length+'. Прямая FB2.ZIP загрузка доступна для '+available.length+'. Поиск выполняется среди загруженных записей, не на сервере Litlib.'+(next?' Показана первая часть раздела (достигнут безопасный предел).':'');
+    if(allSections){
+      status.textContent='Проверено OPDS-страниц: '+pages+'. Разделов в очереди осталось: '+queue.length+'. Записей собрано: '+opdsBooks.length+'. Совпадений по фильтру: '+filtered.length+'. Прямая FB2.ZIP загрузка доступна для '+available.length+'. Поиск охватывает только разделы, опубликованные самим Litlib.'+(queue.length?' Достигнут безопасный предел обхода; часть разделов не проверена.':'');
+    }else{
+      status.textContent='В загруженной выдаче записей: '+opdsBooks.length+'. По вашему фильтру: '+filtered.length+'. Прямая FB2.ZIP загрузка доступна для '+available.length+'. Поиск выполняется на сервере Litlib, если раздел публикует OPDS-поиск; иначе — среди полученных записей.'+(queue.length?' Показана первая часть выдачи (достигнут безопасный предел).':'');
+    }
     if(opdsNavigation.length){
       const nav=document.createElement('div');nav.className='card';nav.style.marginTop='8px';
       const heading=document.createElement('b');heading.textContent='Другие разделы каталога';nav.append(heading);
@@ -594,15 +617,12 @@ async function loadOpdsCatalog(startUrl){
       opdsNavigation.forEach(link=>{
         if(!link.href){ignored++;rejected.push('ссылка без адреса');return}
         let target;try{target=new URL(link.href,startUrl)}catch(e){ignored++;rejected.push('некорректный URL');return}
-        // Upgrade HTTP only for the exact trusted catalog host.
         if(target.protocol==='http:'&&target.hostname==='fb.litlib.net')target.protocol='https:';
         let reason='';
         if(target.protocol!=='https:')reason='небезопасный протокол '+target.protocol;
         else if(target.hostname!=='fb.litlib.net')reason='другой домен '+target.hostname;
         else if(target.username||target.password||target.port&&target.port!=='443')reason='учётные данные или нестандартный порт';
         if(reason){ignored++;rejected.push(reason+' ('+target.origin+target.pathname+')');return}
-        // MIME labels vary between OPDS implementations; the exact HTTPS host
-        // is the security boundary. The endpoint still parses and validates the feed.
         const item=document.createElement('button');item.type='button';item.style.width='100%';
         item.textContent=(link.title&&link.title!==link.href?link.title:link.rel||'Раздел каталога');
         item.onclick=()=>loadOpdsCatalog(target.href);nav.append(item);shown++;
@@ -615,7 +635,7 @@ async function loadOpdsCatalog(startUrl){
       }
     }
     if(!filtered.length){
-      const empty=document.createElement('p');empty.className='hint';empty.textContent=query?'В загруженной части раздела совпадений нет. Это не поиск по всему сайту.':'В этом разделе пока нет записей.';
+      const empty=document.createElement('p');empty.className='hint';empty.textContent=query?'В доступных загруженных разделах совпадений нет. Это не гарантирует отсутствие книги во всём Litlib.':'В этом разделе пока нет записей.';
       list.append(empty);return;
     }
     filtered.forEach(book=>{
@@ -633,9 +653,13 @@ async function loadOpdsCatalog(startUrl){
       list.append(row);
     });
   }catch(error){status.textContent='Не удалось открыть каталог: '+error.message}
-  finally{button.disabled=false}
+  finally{button.disabled=false;if(allButton)allButton.disabled=false}
 }
 $('opdsload').onclick=()=>loadOpdsCatalog($('opdsurl').value.trim());
+$('opdsallsearch').onclick=()=>{
+  if(!$('opdsquery').value.trim()){$('opdsmsg').textContent='Сначала введи название книги или автора.';$('opdsquery').focus();return}
+  loadOpdsCatalog($('opdsurl').value.trim(),true);
+};
 async function importOpdsBook(book,button){
   const status=$('opdsmsg');button.disabled=true;
   try{
