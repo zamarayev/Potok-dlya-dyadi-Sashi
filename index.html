@@ -136,7 +136,9 @@ button:active{box-shadow:inset 0 2px 6px rgba(0,0,0,.18);transform:translateY(1p
 .bk-main i{display:block;height:3px;border-radius:2px;background:var(--line);margin-top:8px;overflow:hidden}
 .bk-main u{display:block;height:100%;background:var(--acc);text-decoration:none}
 .bk.cur .bk-main{border-color:var(--acc)}
-.bk-x{min-width:44px;padding:0;color:var(--mut)}\n.bk-export{flex:0 0 100%;min-height:36px;font-size:13px;padding:0 12px}
+.bk-x{min-width:44px;padding:0;color:var(--mut)}
+.bk-export{flex:0 0 36px;width:36px;min-width:36px;height:36px;min-height:36px;padding:0;border-radius:11px;display:flex;align-items:center;justify-content:center;color:var(--mut)}
+.bk-export svg{width:18px;height:18px;display:block}
 
 .bk-main{position:relative;padding-left:66px}
 .bk-av{color:var(--acc);display:flex;align-items:center;justify-content:center;position:absolute;left:10px;top:50%;margin-top:-18px;width:46px;height:38px;font-style:normal}
@@ -1069,7 +1071,7 @@ async function renderList(){
     b.append(av,t,sp,bar);b.onclick=()=>openById(m.id);
     const x=document.createElement('button');x.className='bk-x';x.textContent='✕';x.setAttribute('aria-label',L('Убрать из списка'));
     x.onclick=async()=>{await dbDel(m.id);renderList()};
-    const dl=document.createElement('button');dl.className='bk-export';dl.type='button';dl.textContent=L('Скачать на устройство (TXT)');dl.onclick=()=>downloadShelfBook(m.id,dl);
+    const dl=document.createElement('button');dl.className='bk-export';dl.type='button';dl.setAttribute('aria-label',L('Скачать на устройство (TXT)'));dl.title=L('Скачать на устройство (TXT)');dl.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11m-4-4 4 4 4-4"/><path d="M5 17v3h14v-3"/></svg>';dl.onclick=()=>downloadShelfBook(m.id,dl);
     row.append(b,x,dl);box.appendChild(row);
   });
 }
