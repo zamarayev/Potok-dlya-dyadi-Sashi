@@ -93,6 +93,7 @@ async function gutenberg(author, title) {
       description: (item.languages || []).join(", ") + " · скачиваний: " + (item.download_count || 0),
       downloadUrl: download, downloadFormat: epub ? "EPUB" : txt ? "TXT" : html ? "HTML" : null,
       readUrl: read || safeUrl("https://www.gutenberg.org/ebooks/" + item.id, ["www.gutenberg.org"]),
+      previewUrl: read,
       recordUrl: safeUrl("https://www.gutenberg.org/ebooks/" + item.id, ["www.gutenberg.org"]),
       kind: download ? "full" : "catalog",
       accessNote: download ? "Полный файл опубликован в открытом каталоге Project Gutenberg. Учитывай территориальные ограничения авторского права." : item.copyright === true ? "В каталоге отмечены авторские ограничения; прямое скачивание не предлагается." : "Карточка книги; разрешённость полного скачивания не подтверждена."
