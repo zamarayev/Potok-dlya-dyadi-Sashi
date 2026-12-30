@@ -317,7 +317,7 @@ async function downloadFile(req, res) {
     json(res, 502, { error: error && error.name === "AbortError" ? "Загрузка не успела завершиться." : String(error.message || "Не удалось получить файл.") });
   } finally { clearTimeout(timer); }
 }
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (req.method !== "POST") { res.setHeader("Allow", "POST"); return json(res, 405, { error: "Method not allowed" }); }
   if (req.body?.action === "preview") return previewGutenberg(req, res);
   if (req.body?.action === "import-wikisource") return importWikisource(req, res);
@@ -381,4 +381,15 @@ export default async function handler(req, res) {
   });
   unique.sort((a, b) => (a.downloadUrl ? 0 : 1) - (b.downloadUrl ? 0 : 1) || (a.kind === "full" ? 0 : 1) - (b.kind === "full" ? 0 : 1));
   return json(res, 200, { results: unique.slice(0, 30), sources, query: { author, title } });
+}
+
+
+export default async function apiHandler(req, res) {
+  try {
+    return await handler(req, res);
+  } catch (error) {
+    console.error("[book-search] Unhandled API error:", error && (error.stack || error.message) || error);
+    const message = error && typeof error.message === "string" ? error.message : "Внутренняя ошибка поиска. Попробуйте ещё раз.";
+    return json(res, 500, { error: message });
+  }
 }
