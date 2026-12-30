@@ -516,12 +516,11 @@ function renderBookSearchGroup(group){
     const name=document.createElement('b');name.textContent=book.title;row.append(name);
     const meta=document.createElement('p');meta.className='hint';meta.textContent=[book.author,book.year,book.source].filter(Boolean).join(' · ');row.append(meta);
     if(book.description){const desc=document.createElement('p');desc.className='hint';desc.textContent=book.description;row.append(desc)}
-    if(book.importSource){
-      const get=document.createElement('button');get.className='main';get.type='button';get.style.width='100%';get.textContent='Добавить полный текст на книжную полку';
-      get.onclick=()=>importWikisourceBook(book,get);row.append(get);
-    }else if(book.downloadUrl){
-      const get=document.createElement('button');get.className='main';get.type='button';get.style.width='100%';get.textContent='Скачать на книжную полку'+(book.downloadFormat?' ('+book.downloadFormat+')':'');
-      get.onclick=()=>downloadSearchBook(book,get);row.append(get);
+    if(book.importSource||book.downloadUrl){
+      const get=document.createElement('button');get.className='main';get.type='button';get.style.width='100%';get.textContent=book.importSource?'Добавить полный текст на книжную полку':'Скачать на книжную полку'+(book.downloadFormat?' ('+book.downloadFormat+')':'');
+      get.onclick=()=>book.importSource?importWikisourceBook(book,get):downloadSearchBook(book,get);row.append(get);
+      const preview=document.createElement('button');preview.type='button';preview.className='ghost';preview.textContent='Просмотреть фрагмент';preview.style.minHeight='34px';preview.style.padding='0 12px';preview.style.fontSize='13px';preview.style.marginTop='6px';
+      preview.onclick=()=>previewSearchBook(book,preview);row.append(preview);
     }else{
       const read=book.readUrl||book.recordUrl;
       const link=document.createElement('a');link.href=read;link.target='_blank';link.rel='noopener noreferrer';link.textContent=book.kind==='preview'?'Открыть ознакомительный просмотр':'Открыть для чтения';link.style.display='block';link.style.marginTop='8px';row.append(link);
@@ -549,6 +548,37 @@ async function searchBooks(){
   }catch(error){status.textContent='Поиск не выполнен: '+error.message}
   finally{button.disabled=false}
 }
+function showBookPreview(title,text){
+  let dialog=$('bookpreview');
+  if(!dialog){dialog=document.createElement('dialog');dialog.id='bookpreview';dialog.style.cssText='width:min(92vw,560px);max-height:80vh;border:1px solid var(--line);border-radius:18px;background:var(--card);color:var(--fg);padding:20px;box-shadow:0 12px 50px #0005';document.body.append(dialog)}
+  dialog.textContent='';
+  const heading=document.createElement('h2');heading.textContent=title;heading.style.cssText='font-size:18px;margin:0 0 12px';dialog.append(heading);
+  const body=document.createElement('div');body.textContent=text;body.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:55vh;line-height:1.65';dialog.append(body);
+  const close=document.createElement('button');close.className='main';close.textContent='Закрыть';close.style.cssText='width:100%;margin-top:16px';close.onclick=()=>dialog.close();dialog.append(close);
+  dialog.showModal();
+}
+async function previewSearchBook(book,button){
+  const status=$('searchmsg');button.disabled=true;
+  try{
+    status.textContent='Загружаю ознакомительный фрагмент…';
+    let html='';
+    if(book.importSource){
+      const response=await fetch('/api/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'import-wikisource',host:book.importSource.host,pageid:book.importSource.pageid})});
+      const data=await response.json();if(!response.ok)throw new Error(data.error||'Не удалось получить фрагмент.');
+      html=data.html;
+    }else{
+      const response=await fetch('/api/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'preview',url:book.readUrl||book.downloadUrl})});
+      const data=await response.json();if(!response.ok)throw new Error(data.error||'Фрагмент недоступен.');
+      showBookPreview(book.title,data.text);status.textContent='';return;
+    }
+    const parsed=new DOMParser().parseFromString(html,'text/html');
+    const fragment=htmlBlocks(parsed).filter(text=>text.trim()).join('\n\n').slice(0,2200);
+    if(fragment.length<100)throw new Error('Ознакомительный фрагмент не найден.');
+    showBookPreview(book.title,fragment+'\n\n…');
+    status.textContent='';
+  }catch(error){status.textContent='Не удалось показать фрагмент: '+error.message}
+  finally{button.disabled=false}
+}
 async function importWikisourceBook(book,button){
   const status=$('searchmsg');button.disabled=true;
   try{
@@ -559,9 +589,8 @@ async function importWikisourceBook(book,button){
     const blocks=htmlBlocks(parsed).filter(text=>text.trim().length>0);
     const fullText=blocks.join('\\n\\n');
     if(fullText.length<500)throw new Error('На странице не найден достаточно полный текст произведения.');
-    const attribution='Источник: '+data.source+'\\nЛицензия: '+data.license+'\\nАвторство: '+(book.author||'указано на странице источника')+'. Проверь условия использования произведения в своей стране.';
-    await openParsed('wikisource|'+book.id,data.title||book.title,[{t:'Источник и условия использования',text:attribution},{t:'Полный текст',text:fullText}]);
-    status.textContent='Готово: «'+(data.title||book.title)+'» добавлена на книжную полку. Источник и сведения об условиях использования сохранены.';
+    await openParsed('wikisource|'+book.id,data.title||book.title,[{t:'Полный текст',text:fullText}]);
+    status.textContent='Готово: «'+(data.title||book.title)+'» добавлена на книжную полку.';
     $('msg').textContent='Открыто: '+(data.title||book.title)+' · Викитека';
   }catch(error){status.textContent="Не удалось добавить книгу: "+error.message}
   finally{button.disabled=false}
