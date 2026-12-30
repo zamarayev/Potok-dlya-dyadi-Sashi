@@ -112,10 +112,23 @@ async function wikisource(host, source, author, title) {
     return {
       id: "ws:" + host + ":" + page.pageid, title: clean(page.title) || "Без названия",
       author: "", year: null, source, description: clean(page.extract),
-      downloadUrl: null, readUrl: read, recordUrl: read, kind: "read",
-      accessNote: "Текст размещён в открытой Викитеке; полноту произведения проверь на странице."
+      downloadUrl: null, importSource: { host, pageid: page.pageid }, readUrl: read, recordUrl: read, kind: "full",
+      accessNote: "Полный текст можно добавить на полку. Викитека публикует произведения в общественном достоянии или под свободными лицензиями; проверь применимость прав в своей стране. Источник и авторство сохраняются в книге."
     };
   }).filter(item => item.title && item.readUrl);
+}
+async function importWikisource(req, res) {
+  const host = String(req.body?.host || "");
+  const pageid = Number(req.body?.pageid);
+  if (!["ru.wikisource.org", "uk.wikisource.org"].includes(host) || !Number.isSafeInteger(pageid) || pageid <= 0) return json(res, 400, { error: "Некорректная страница Викитеки." });
+  const params = new URLSearchParams({ action: "parse", pageid: String(pageid), prop: "text|displaytitle", disableeditsection: "1", disablelimitreport: "1", format: "json", formatversion: "2" });
+  try {
+    const data = await get("https://" + host + "/w/api.php?" + params);
+    const parsed = data.parse, html = parsed && parsed.text;
+    if (!parsed || typeof html !== "string" || html.length < 500) return json(res, 422, { error: "На странице не найден полный текст произведения." });
+    if (html.length > 4 * 1024 * 1024) return json(res, 413, { error: "Текст слишком большой для импорта." });
+    return json(res, 200, { title: clean(parsed.displaytitle || parsed.title, 240), html, source: "https://" + host + "/wiki/" + encodeURIComponent(String(parsed.title || "")), license: "Общественное достояние или свободная лицензия (проверьте условия конкретного произведения)." });
+  } catch (error) { return json(res, 502, { error: "Не удалось получить полный текст из Викитеки: " + String(error.message || "ошибка источника") }); }
 }
 async function downloadFile(req, res) {
   let url;
@@ -180,6 +193,7 @@ async function downloadFile(req, res) {
 }
 export default async function handler(req, res) {
   if (req.method !== "POST") { res.setHeader("Allow", "POST"); return json(res, 405, { error: "Method not allowed" }); }
+  if (req.body?.action === "import-wikisource") return importWikisource(req, res);
   if (req.body?.action === "download") return downloadFile(req, res);
   const author = clean(req.body?.author, 180), title = clean(req.body?.title, 240);
   if (!author && !title) return json(res, 400, { error: "Укажите автора или название книги." });
