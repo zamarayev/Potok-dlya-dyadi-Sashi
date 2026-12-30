@@ -1016,10 +1016,20 @@ async function dbDel(id){
     await new Promise(ok=>{t.oncomplete=ok;t.onerror=ok;t.onabort=ok});localStorage.removeItem('flow-p:'+id)}catch(e){}
 }
 async function dbSave(id,title,list,pos){
-  try{const t=db.transaction(['meta','books'],'readwrite');
-    t.objectStore('meta').put({id,title,words:words.length,pos,ts:Date.now()});
-    t.objectStore('books').put({id,chs:list});
-    await new Promise(ok=>{t.oncomplete=ok;t.onerror=ok;t.onabort=ok})}catch(e){}
+  if(!db)throw new Error('Локальная библиотека недоступна: браузер не открыл хранилище книг.');
+  await new Promise((resolve,reject)=>{
+    let t;
+    try{
+      t=db.transaction(['meta','books'],'readwrite');
+      t.objectStore('meta').put({id,title,words:words.length,pos,ts:Date.now()});
+      t.objectStore('books').put({id,chs:list});
+    }catch(e){reject(e);return}
+    t.oncomplete=resolve;
+    t.onerror=()=>reject(t.error||new Error('Ошибка записи в локальную библиотеку.'));
+    t.onabort=()=>reject(t.error||new Error('Сохранение книги отменено браузером.'));
+  });
+  const savedMeta=await dbMeta(id),savedBook=await dbBook(id);
+  if(!savedMeta||!savedBook||!Array.isArray(savedBook.chs))throw new Error('Браузер не подтвердил сохранение книги на полку.');
   const all=(await dbAll()).sort((a,b)=>b.ts-a.ts);
   for(const m of all.slice(10))await dbDel(m.id);
 }
@@ -1040,7 +1050,7 @@ async function openParsed(id,title,list){
   await dbSave(id,title,list,pos);
   if(pos>0){i=pos;show()}
   try{localStorage.setItem('flow-last',id)}catch(e){}
-  renderList();autoVoice();if(pk&&S.chars)pkSay('О, нова книжка! Будемо читати разом?');return pos;
+  await renderList();autoVoice();if(pk&&S.chars)pkSay('О, нова книжка! Будемо читати разом?');return pos;
 }
 async function openById(id,quiet){
   stop();
