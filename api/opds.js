@@ -150,17 +150,22 @@ async function searchCatalog(req, res) {
     }
     const result = await readFeed(searchUrl, host);
     const results = result.parsed.entries.slice(0, 30).map(book => ({ ...book, source: new URL(catalog.url).hostname }));
-    return json(res, 200, { results, nextUrl: result.parsed.next?.href || null, catalog: new URL(catalog.url).hostname });
+    return json(res, 200, { results, nextUrl: result.parsed.next?.href || null, feedUrl: result.url, catalog: new URL(catalog.url).hostname });
   } catch (error) {
     return json(res, 502, { error: String(error.message || "Не удалось прочитать OPDS-каталог.") });
   }
 }
 async function downloadFile(req, res) {
   const catalogUrl = String(req.body?.catalogUrl || "");
+  const feedUrl = String(req.body?.feedUrl || "");
   const downloadUrl = String(req.body?.url || "");
   let host;
-  try { host = (await checkedUrl(catalogUrl)).hostname; }
-  catch (error) { return json(res, 400, { error: error.message }); }
+  try {
+    host = (await checkedUrl(catalogUrl)).hostname;
+    const feed = await readFeed(feedUrl, host);
+    const licensed = feed.parsed.entries.some(entry => entry.licenseConfirmed && entry.downloadUrl === downloadUrl);
+    if (!licensed) return json(res, 403, { error: "Каталог не подтвердил свободную лицензию для этого файла." });
+  } catch (error) { return json(res, 403, { error: error.message }); }
   let url;
   try { url = await checkedUrl(downloadUrl, host); }
   catch (error) { return json(res, 403, { error: error.message }); }
