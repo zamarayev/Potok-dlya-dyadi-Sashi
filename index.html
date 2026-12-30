@@ -325,6 +325,13 @@ button:disabled{opacity:.4}
 <button id="booksearch" class="main" type="button" style="width:100%">Найти книгу</button>
 <p class="hint" id="searchmsg" aria-live="polite">Ищем по нескольким каталогам и сервисам чтения. Наличие карточки ещё не означает, что доступен полный текст.</p>
 <div id="searchresults" aria-live="polite"></div>
+<div class="divider" aria-hidden="true"></div>
+<p class="lab">Другой OPDS-каталог</p>
+<input id="opdscatalog" type="url" inputmode="url" autocomplete="url" placeholder="https://example.org/opds" aria-label="Адрес OPDS-каталога">
+<p class="hint">Вставь HTTPS-адрес Atom/OPDS-каталога. Поиск использует указанные выше автора и название. Полные файлы доступны для загрузки только когда сам каталог явно указывает общественное достояние или свободную лицензию.</p>
+<button id="opdssearch" class="main" type="button" style="width:100%">Найти в OPDS-каталоге</button>
+<p class="hint" id="opdsmsg" aria-live="polite"></p>
+<div id="opdsresults" aria-live="polite"></div>
 </details>
 <input type="file" id="fi" accept=".txt,.epub,.fb2,.zip,.html,.htm,.docx,.pdf" hidden>
 <div class="dock">
@@ -634,6 +641,85 @@ async function downloadSearchBook(book,button){
     status.textContent=L('Готово:')+' «'+book.title+'» '+L('полностью добавлена на книжную полку')+' ('+chapters.length+' '+L('разделов')+').';
     $('msg').textContent=L('Открыто:')+' '+book.title+' · '+L('разделов')+': '+chapters.length;
   }catch(error){status.textContent=L('Не удалось добавить книгу:')+' '+error.message}
+  finally{button.disabled=false}
+}
+
+
+const OPDS_STORAGE_KEY='flow-opds-catalog';
+const opdsInput=$('opdscatalog');
+try{opdsInput.value=localStorage.getItem(OPDS_STORAGE_KEY)||''}catch(e){}
+opdsInput.addEventListener('change',()=>{try{localStorage.setItem(OPDS_STORAGE_KEY,opdsInput.value.trim())}catch(e){}});
+$('opdssearch').onclick=searchOpdsCatalog;
+$('opdscatalog').addEventListener('keydown',e=>{if(e.key==='Enter')searchOpdsCatalog()});
+async function searchOpdsCatalog(){
+  const catalogUrl=$('opdscatalog').value.trim(),author=$('searchauthor').value.trim(),title=$('searchtitle').value.trim();
+  const status=$('opdsmsg'),list=$('opdsresults'),button=$('opdssearch');
+  list.textContent='';
+  if(!catalogUrl){status.textContent='Укажи HTTPS-адрес OPDS-каталога.';return}
+  if(!author&&!title){status.textContent='Сначала укажи автора или название книги выше.';return}
+  button.disabled=true;status.textContent='Ищу в OPDS-каталоге…';
+  try{
+    localStorage.setItem(OPDS_STORAGE_KEY,catalogUrl);
+    const response=await fetch('/api/opds',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({catalogUrl,author,title})});
+    const data=await response.json();if(!response.ok)throw new Error(data.error||'Не удалось выполнить поиск.');
+    const items=Array.isArray(data.results)?data.results:[];
+    if(!items.length){status.textContent='В каталоге ничего не найдено.';return}
+    status.textContent='Найдено: '+items.length+'. Загрузка доступна только при явно указанной свободной лицензии.';
+    items.forEach(book=>{
+      const row=document.createElement('div');row.className='card';row.style.marginTop='8px';
+      const name=document.createElement('b');name.textContent=book.title;row.append(name);
+      const meta=document.createElement('p');meta.className='hint';meta.textContent=[book.author,book.source].filter(Boolean).join(' · ');row.append(meta);
+      if(book.summary){const desc=document.createElement('p');desc.className='hint';desc.textContent=book.summary.slice(0,500);row.append(desc)}
+      if(book.rights){const rights=document.createElement('p');rights.className='hint';rights.textContent='Права: '+book.rights.slice(0,240);row.append(rights)}
+      if(book.downloadUrl&&book.licenseConfirmed){
+        const get=document.createElement('button');get.className='main';get.type='button';get.style.width='100%';get.textContent='Скачать на книжную полку'+(book.downloadFormat?' ('+book.downloadFormat+')':'');
+        get.onclick=()=>downloadOpdsBook(book,catalogUrl,get);row.append(get);
+      }else if(book.downloadUrl){
+        const note=document.createElement('p');note.className='hint';note.textContent='Файл в каталоге есть, но лицензия не подтверждена — загрузка отключена.';row.append(note);
+      }
+      const read=book.readUrl||book.recordUrl;
+      if(read){const link=document.createElement('a');link.href=read;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Открыть запись / читать онлайн';link.style.display='block';link.style.marginTop='8px';row.append(link)}
+      list.append(row);
+    });
+  }catch(error){status.textContent='Ошибка OPDS: '+(error.message||String(error))}
+  finally{button.disabled=false}
+}
+async function downloadOpdsBook(book,catalogUrl,button){
+  const status=$('opdsmsg');button.disabled=true;
+  try{
+    const parts=[];let offset=0,totalSize=null,done=false;
+    while(!done){
+      status.textContent='Скачиваю '+book.title+'… '+(totalSize?'('+Math.round(offset/totalSize*100)+'%)':'');
+      const response=await fetch('/api/opds',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'download',catalogUrl,url:book.downloadUrl,start:offset,end:offset+2*1024*1024-1})});
+      if(!response.ok){let d={};try{d=await response.json()}catch(e){}throw new Error(d.error||'Не удалось скачать файл.')}
+      const part=new Uint8Array(await response.arrayBuffer());if(!part.length)throw new Error('Каталог вернул пустой файл.');
+      const actualStart=Number(response.headers.get('X-File-Start')||offset);
+      if(actualStart!==offset)throw new Error('Нарушен порядок частей файла.');
+      parts.push(part);offset+=part.length;
+      const size=response.headers.get('X-File-Size');if(size!==null)totalSize=Number(size);
+      done=response.headers.get('X-File-Done')==='true';
+      if(totalSize!==null&&offset>totalSize)throw new Error('Размер файла не совпадает с ответом каталога.');
+      if(!done&&part.length<2*1024*1024)throw new Error('Загрузка оборвалась до конца.');
+      if(offset>20*1024*1024)throw new Error('Файл превышает лимит 20 МБ.');
+    }
+    if(totalSize!==null&&offset!==totalSize)throw new Error('Файл получен не полностью.');
+    const buf=new Uint8Array(offset);let cursor=0;for(const part of parts){buf.set(part,cursor);cursor+=part.length}
+    status.textContent='Проверяю файл и готовлю книгу…';
+    const format=(book.downloadFormat||'').toUpperCase();let chapters=[];
+    if(format==='EPUB'||(buf[0]===0x50&&buf[1]===0x4b)){
+      try{chapters=await epub(buf.buffer)}catch(e){
+        const zip=await JSZip.loadAsync(buf.buffer),file=Object.keys(zip.files).find(name=>/\.fb2$/i.test(name));
+        if(!file)throw e;chapters=fb2(dec(await zip.file(file).async('arraybuffer')));
+      }
+    }else if(format==='FB2'||/^<\?xml|<FictionBook/i.test(dec(buf.buffer).slice(0,300))){
+      chapters=fb2(dec(buf.buffer));
+    }else if(format==='HTML')chapters=[{t:'Текст',text:htmlBlocks(new DOMParser().parseFromString(dec(buf.buffer),'text/html')).join('\n')}];
+    else chapters=[{t:'Текст',text:dec(buf.buffer)}];
+    if(!chapters.length||chapters.every(ch=>!String(ch.text||'').trim()))throw new Error('В файле не найден читаемый текст.');
+    await openParsed('opds|'+book.id,book.title,chapters);
+    status.textContent='Готово: «'+book.title+'» добавлена на книжную полку ('+chapters.length+' разделов).';
+    $('msg').textContent='Открыто: '+book.title+' · OPDS';
+  }catch(error){status.textContent='Не удалось добавить книгу: '+(error.message||String(error))}
   finally{button.disabled=false}
 }
 
