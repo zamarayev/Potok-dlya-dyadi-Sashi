@@ -50,7 +50,7 @@ async function checkedUrl(value, expectedHost) {
   }
   return url;
 }
-async function fetchPublic(url, expectedHost) {
+async function fetchPublic(url, expectedHost, extraHeaders = {}) {
   let current = await checkedUrl(url, expectedHost);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
@@ -58,7 +58,7 @@ async function fetchPublic(url, expectedHost) {
     for (let hop = 0; hop <= 3; hop++) {
       const response = await fetch(current.href, {
         redirect: "manual", signal: controller.signal,
-        headers: { Accept: "application/atom+xml, application/xml, application/epub+zip, application/octet-stream;q=0.8" }
+        headers: { Accept: "application/atom+xml, application/xml, application/epub+zip, application/octet-stream;q=0.8", ...extraHeaders }
       });
       if (![301, 302, 303, 307, 308].includes(response.status)) {
         if (!response.ok && response.status !== 206) throw new Error("Каталог ответил HTTP " + response.status + ".");
