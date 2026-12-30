@@ -54,6 +54,49 @@ async function openLibrary(author, title) {
     };
   });
 }
+async function internetArchive(author, title) {
+  const parts = ["mediatype:texts"];
+  if (author) parts.push('creator:("' + author.replace(/"/g, " ") + '")');
+  if (title) parts.push('title:("' + title.replace(/"/g, " ") + '")');
+  const params = new URLSearchParams({
+    q: parts.join(" AND "),
+    fl: "identifier,title,creator,date,year,description,language,licenseurl,mediatype",
+    rows: "12", page: "1", output: "json"
+  });
+  const data = await get("https://archive.org/advancedsearch.php?" + params);
+  return ((data.response && data.response.docs) || []).map(item => {
+    const creators = Array.isArray(item.creator) ? item.creator : [item.creator];
+    const identifier = clean(item.identifier, 180);
+    const record = identifier ? safeUrl("https://archive.org/details/" + encodeURIComponent(identifier), ["archive.org"]) : null;
+    return {
+      id: "ia:" + identifier, title: clean(item.title) || "Без названия",
+      author: creators.map(value => clean(value, 180)).filter(Boolean).join(", "),
+      year: clean(item.year || item.date, 20) || null,
+      source: "Internet Archive", description: clean(item.description, 420),
+      downloadUrl: null, readUrl: record, recordUrl: record, kind: "read",
+      accessNote: "Цифровая копия или запись в Internet Archive. Возможность чтения зависит от прав и режима доступа: открытый доступ, ограниченный просмотр или библиотечная выдача."
+    };
+  }).filter(item => item.id !== "ia:" && item.readUrl);
+}
+async function locBooks(author, title) {
+  const field = author ? "contributor" : "title";
+  const term = author || title;
+  const params = new URLSearchParams({ fo: "json", q: field + ':"' + term.replace(/"/g, " ") + '"', c: "12" });
+  const data = await get("https://www.loc.gov/books/?" + params);
+  return (data.results || []).map(item => {
+    const contributors = Array.isArray(item.contributors) ? item.contributors : [];
+    const record = safeUrl(item.url, ["www.loc.gov", "loc.gov"]);
+    return {
+      id: "loc:" + clean(item.id || item.url, 240),
+      title: clean(item.title) || "Без названия",
+      author: contributors.map(value => clean(value, 180)).filter(Boolean).join(", "),
+      year: clean(item.date || item.issued, 20) || null,
+      source: "Library of Congress", description: clean(item.description, 420),
+      downloadUrl: null, readUrl: record, recordUrl: record, kind: "catalog",
+      accessNote: "Библиографическая запись Библиотеки Конгресса США. Полный текст может быть недоступен онлайн."
+    };
+  }).filter(item => item.id !== "loc:" && item.readUrl);
+}
 async function googleBooks(author, title) {
   const terms = [title && "intitle:" + title, author && "inauthor:" + author].filter(Boolean).join(" ");
   const params = new URLSearchParams({ q: terms, maxResults: "10", printType: "books", country: "UA" });
@@ -227,6 +270,8 @@ export default async function handler(req, res) {
   const tasks = [
     ["Open Library", () => openLibrary(author, title)],
     ["Google Books", () => googleBooks(author, title)],
+    ["Internet Archive", () => internetArchive(author, title)],
+    ["Library of Congress", () => locBooks(author, title)],
     ["Project Gutenberg", () => gutenberg(author, title)],
     ["Викитека (рус.)", () => wikisource("ru.wikisource.org", "Викитека", author, title)],
     ["Вікіджерела", () => wikisource("uk.wikisource.org", "Вікіджерела", author, title)]
