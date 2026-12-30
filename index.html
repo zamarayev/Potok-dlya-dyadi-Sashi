@@ -519,8 +519,8 @@ function renderBookSearchGroup(group){
     if(book.importSource||book.downloadUrl){
       const get=document.createElement('button');get.className='main';get.type='button';get.style.width='100%';get.textContent=book.importSource?'Добавить полный текст на книжную полку':'Скачать на книжную полку'+(book.downloadFormat?' ('+book.downloadFormat+')':'');
       get.onclick=()=>book.importSource?importWikisourceBook(book,get):downloadSearchBook(book,get);row.append(get);
-      const preview=document.createElement('button');preview.type='button';preview.className='ghost';preview.textContent='Просмотреть фрагмент';preview.style.minHeight='34px';preview.style.padding='0 12px';preview.style.fontSize='13px';preview.style.marginTop='6px';
-      preview.onclick=()=>previewSearchBook(book,preview);row.append(preview);
+      if(book.importSource||book.readUrl){const preview=document.createElement('button');preview.type='button';preview.className='ghost';preview.textContent='Просмотреть фрагмент';preview.style.minHeight='34px';preview.style.padding='0 12px';preview.style.fontSize='13px';preview.style.marginTop='6px';
+      preview.onclick=()=>previewSearchBook(book,preview);row.append(preview)}
     }else{
       const read=book.readUrl||book.recordUrl;
       const link=document.createElement('a');link.href=read;link.target='_blank';link.rel='noopener noreferrer';link.textContent=book.kind==='preview'?'Открыть ознакомительный просмотр':'Открыть для чтения';link.style.display='block';link.style.marginTop='8px';row.append(link);
