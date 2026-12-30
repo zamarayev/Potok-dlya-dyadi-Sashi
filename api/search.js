@@ -79,9 +79,8 @@ async function internetArchive(author, title) {
   }).filter(item => item.id !== "ia:" && item.readUrl);
 }
 async function locBooks(author, title) {
-  const field = author ? "contributor" : "title";
   const term = author || title;
-  const params = new URLSearchParams({ fo: "json", q: field + ':"' + term.replace(/"/g, " ") + '"', c: "12" });
+  const params = new URLSearchParams({ fo: "json", q: term.replace(/"/g, " "), c: "12" });
   const data = await get("https://www.loc.gov/books/?" + params);
   return (data.results || []).map(item => {
     const contributors = Array.isArray(item.contributors) ? item.contributors : [];
@@ -93,7 +92,7 @@ async function locBooks(author, title) {
       year: clean(item.date || item.issued, 20) || null,
       source: "Library of Congress", description: clean(item.description, 420),
       downloadUrl: null, readUrl: record, recordUrl: record, kind: "catalog",
-      accessNote: "Библиографическая запись Библиотеки Конгресса США. Полный текст может быть недоступен онлайн."
+      accessNote: "Запись из оцифрованных книжных коллекций Библиотеки Конгресса США. Это не полный общий каталог библиотеки; полный текст может быть недоступен онлайн."
     };
   }).filter(item => item.id !== "loc:" && item.readUrl);
 }
