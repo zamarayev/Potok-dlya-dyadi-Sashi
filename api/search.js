@@ -112,25 +112,6 @@ function normalizeQuery(value) {
   return String(value || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
     .toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
-async function openLibrary(author, title) {
-  const params = new URLSearchParams({ limit: "10", fields: "key,title,author_name,first_publish_year,edition_count,has_fulltext,ia" });
-  if (title) params.set("title", title);
-  if (author) params.set("author", author);
-  const data = await get("https://openlibrary.org/search.json?" + params);
-  return (data.docs || []).map(item => {
-    const record = safeUrl("https://openlibrary.org" + (item.key || ""), ["openlibrary.org"]);
-    const archiveId = Array.isArray(item.ia) ? item.ia[0] : null;
-    const read = archiveId ? safeUrl("https://archive.org/details/" + encodeURIComponent(archiveId), ["archive.org"]) : record;
-    return {
-      id: "ol:" + item.key, title: clean(item.title) || "Без названия",
-      author: (item.author_name || []).join(", "), year: item.first_publish_year || null,
-      source: "Open Library", description: item.edition_count ? "Изданий в каталоге: " + item.edition_count : "",
-      downloadUrl: null, readUrl: read, recordUrl: record,
-      kind: item.has_fulltext ? "read" : "catalog",
-      accessNote: item.has_fulltext ? "Есть цифровая копия; условия чтения и выдачи зависят от экземпляра." : "В каталоге есть описание, полный текст не подтверждён."
-    };
-  });
-}
 async function internetArchive(author, title) {
   const parts = ["mediatype:texts"];
   if (author) parts.push('creator:"' + author.replace(/"/g, " ") + '"');
@@ -346,7 +327,6 @@ export default async function handler(req, res) {
   const authorVariants = author ? [...new Set([author, transliterateAuthor(author)].filter(Boolean))] : [""];
   const searchVariants = fn => Promise.all(authorVariants.map(value => fn(value, title))).then(groups => groups.flat());
   const tasks = [
-    ["Open Library", () => searchVariants(openLibrary)],
     ["Google Books", () => searchVariants(googleBooks)],
     ["Internet Archive", () => searchVariants(internetArchive)],
     ["Library of Congress", () => searchVariants(locBooks)],
