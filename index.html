@@ -489,48 +489,55 @@ $('load').onclick=()=>{stop();const t=$('txt').value.trim();if(t)openParsed('txt
 $('addbook-open').onclick=()=>{const panel=$('addbook');panel.open=true;panel.scrollIntoView({behavior:'smooth',block:'center'});};
 
 let bookSearchResults=[];
+let bookSearchGroups={download:[],online:[]};
+let activeBookGroup='';
 $('booksearch').onclick=searchBooks;
 $('searchauthor').addEventListener('keydown',e=>{if(e.key==='Enter')searchBooks()});
 $('searchtitle').addEventListener('keydown',e=>{if(e.key==='Enter')searchBooks()});
+function renderBookSearchGroup(group){
+  activeBookGroup=group;
+  const list=$('searchresults');list.textContent='';
+  const actions=document.createElement('div');actions.style.display='flex';actions.style.flexWrap='wrap';actions.style.gap='8px';actions.style.marginTop='10px';
+  const addAction=(key,label)=>{const b=document.createElement('button');b.type='button';b.className=key===activeBookGroup?'main':'';b.textContent=label;b.onclick=()=>renderBookSearchGroup(key);actions.append(b)};
+  if(bookSearchGroups.download.length)addAction('download','Для скачивания ('+bookSearchGroups.download.length+')');
+  if(bookSearchGroups.online.length)addAction('online','Для онлайн-чтения ('+bookSearchGroups.online.length+')');
+  list.append(actions);
+  const items=bookSearchGroups[group]||[];
+  items.forEach(book=>{
+    const row=document.createElement('div');row.className='card';row.style.marginTop='8px';
+    const name=document.createElement('b');name.textContent=book.title;row.append(name);
+    const meta=document.createElement('p');meta.className='hint';meta.textContent=[book.author,book.year,book.source].filter(Boolean).join(' · ');row.append(meta);
+    if(book.description){const desc=document.createElement('p');desc.className='hint';desc.textContent=book.description;row.append(desc)}
+    if(book.importSource){
+      const get=document.createElement('button');get.className='main';get.type='button';get.style.width='100%';get.textContent='Добавить полный текст на книжную полку';
+      get.onclick=()=>importWikisourceBook(book,get);row.append(get);
+    }else if(book.downloadUrl){
+      const get=document.createElement('button');get.className='main';get.type='button';get.style.width='100%';get.textContent='Скачать на книжную полку'+(book.downloadFormat?' ('+book.downloadFormat+')':'');
+      get.onclick=()=>downloadSearchBook(book,get);row.append(get);
+    }else{
+      const read=book.readUrl||book.recordUrl;
+      const link=document.createElement('a');link.href=read;link.target='_blank';link.rel='noopener noreferrer';link.textContent=book.kind==='preview'?'Открыть ознакомительный просмотр':'Открыть для чтения';link.style.display='block';link.style.marginTop='8px';row.append(link);
+      if(book.recordUrl&&book.readUrl&&book.recordUrl!==book.readUrl){const source=document.createElement('a');source.href=book.recordUrl;source.target='_blank';source.rel='noopener noreferrer';source.textContent='Карточка книги';source.style.display='block';source.style.marginTop='6px';row.append(source)}
+    }
+    list.append(row);
+  });
+}
 async function searchBooks(){
   const author=$('searchauthor').value.trim(),title=$('searchtitle').value.trim();
   const status=$('searchmsg'),list=$('searchresults'),button=$('booksearch');
   if(!author&&!title){status.textContent='Укажи автора или название книги.';return}
-  button.disabled=true;list.textContent='';status.textContent='Ищу в нескольких каталогах и сервисах чтения…';
+  button.disabled=true;list.textContent='';status.textContent='Ищу книги…';bookSearchResults=[];bookSearchGroups={download:[],online:[]};activeBookGroup='';
   try{
     const response=await fetch('/api/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({author,title})});
     const data=await response.json();if(!response.ok)throw new Error(data.error||'Не удалось выполнить поиск.');
     bookSearchResults=Array.isArray(data.results)?data.results:[];
-    const good=(data.sources||[]).filter(s=>s.ok),bad=(data.sources||[]).filter(s=>!s.ok);
-    status.textContent='Найдено вариантов: '+bookSearchResults.length+'. Источники ответили: '+good.length+' из '+(data.sources||[]).length+'.'+(bad.length?' Не ответили: '+bad.map(s=>s.name).join(', ')+'.':'');
-    if(!bookSearchResults.length){
-      const empty=document.createElement('p');empty.className='hint';empty.textContent='Совпадений пока нет. Попробуй другое написание названия или автора.';list.append(empty);
-    }
-    bookSearchResults.forEach((book,index)=>{
-      const row=document.createElement('div');row.className='card';row.style.marginTop='8px';
-      const name=document.createElement('b');name.textContent=book.title;row.append(name);
-      const meta=document.createElement('p');meta.className='hint';meta.textContent=[book.author,book.year,book.source].filter(Boolean).join(' · ');row.append(meta);
-      if(book.description){const desc=document.createElement('p');desc.className='hint';desc.textContent=book.description;row.append(desc)}
-      const note=document.createElement('p');note.className='hint';
-      note.textContent=book.accessNote||'Доступность полного текста не подтверждена.';row.append(note);
-      if(book.importSource){
-        const get=document.createElement('button');get.className='main';get.type='button';get.style.width='100%';get.textContent='Добавить полный текст на книжную полку';
-        get.onclick=()=>importWikisourceBook(book,get);row.append(get);
-      }else if(book.downloadUrl){
-        const get=document.createElement('button');get.className='main';get.type='button';get.style.width='100%';get.textContent='Скачать полностью на книжную полку'+(book.downloadFormat?' ('+book.downloadFormat+')':'');
-        get.onclick=()=>downloadSearchBook(book,get);row.append(get);
-      }else if(book.kind==='full'){
-        const info=document.createElement('p');info.className='hint';info.textContent='Полный просмотр отмечен источником, но прямой файл для импорта не предоставлен.';row.append(info);
-      }
-      const read=book.readUrl||book.recordUrl;
-      if(read){
-        const link=document.createElement('a');link.href=read;link.target='_blank';link.rel='noopener noreferrer';link.textContent=book.kind==='preview'?'Открыть ознакомительный просмотр':'Открыть источник для чтения';link.style.display='block';link.style.marginTop='8px';row.append(link);
-      }
-      if(book.recordUrl&&book.readUrl&&book.recordUrl!==book.readUrl){
-        const source=document.createElement('a');source.href=book.recordUrl;source.target='_blank';source.rel='noopener noreferrer';source.textContent='Карточка книги';source.style.display='block';source.style.marginTop='6px';row.append(source);
-      }
-      list.append(row);
-    });
+    bookSearchGroups.download=bookSearchResults.filter(book=>!!(book.importSource||book.downloadUrl));
+    bookSearchGroups.online=bookSearchResults.filter(book=>!(book.importSource||book.downloadUrl)&&(book.readUrl||book.recordUrl));
+    const downloads=bookSearchGroups.download.length,online=bookSearchGroups.online.length;
+    if(!downloads&&!online){status.textContent='Книги не найдены. Попробуй другой запрос.';return}
+    if(!downloads){status.textContent='Для скачивания книг нет.';renderBookSearchGroup('online');return}
+    status.textContent='Выбери, какие книги показать.';
+    renderBookSearchGroup('download');
   }catch(error){status.textContent='Поиск не выполнен: '+error.message}
   finally{button.disabled=false}
 }
