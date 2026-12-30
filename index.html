@@ -529,6 +529,14 @@ function renderBookSearchGroup(group){
     list.append(row);
   });
 }
+function apiErrorText(value,fallback){
+  if(typeof value==='string'&&value.trim())return value.trim();
+  if(value&&typeof value==='object'){
+    for(const key of ['message','error','detail','description'])if(typeof value[key]==='string'&&value[key].trim())return value[key].trim();
+    try{const text=JSON.stringify(value);if(text&&text!=='{}')return text}catch(e){}
+  }
+  return fallback;
+}
 async function searchBooks(){
   const author=$('searchauthor').value.trim(),title=$('searchtitle').value.trim();
   const status=$('searchmsg'),list=$('searchresults'),button=$('booksearch');
@@ -536,7 +544,7 @@ async function searchBooks(){
   button.disabled=true;list.textContent='';status.textContent=L('Ищу книги…');bookSearchResults=[];bookSearchGroups={download:[],online:[]};activeBookGroup='';
   try{
     const response=await fetch('/api/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({author,title})});
-    const data=await response.json();if(!response.ok)throw new Error(data.error||'Не удалось выполнить поиск.');
+    const data=await response.json();if(!response.ok)throw new Error(apiErrorText(data.error||data,'Не удалось выполнить поиск.'));
     bookSearchResults=Array.isArray(data.results)?data.results:[];
     bookSearchGroups.download=bookSearchResults.filter(book=>!!(book.importSource||book.downloadUrl));
     bookSearchGroups.online=bookSearchResults.filter(book=>!(book.importSource||book.downloadUrl)&&(book.readUrl||book.recordUrl));
@@ -545,7 +553,7 @@ async function searchBooks(){
     if(!downloads){status.textContent=L('Нет книг для скачивания.');renderBookSearchChoices();return}
     status.textContent=L('Выбери, какие книги показать.');
     renderBookSearchChoices();
-  }catch(error){status.textContent=L('Поиск не выполнен:')+' '+error.message}
+  }catch(error){status.textContent=L('Поиск не выполнен:')+' '+apiErrorText(error&&error.message,error||'Неизвестная ошибка');}
   finally{button.disabled=false}
 }
 function showBookPreview(title,text){
