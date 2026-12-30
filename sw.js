@@ -1,6 +1,6 @@
 // Service worker «Поток для дяди Саши».
-const CACHE = 'potok-dyadi-sashi-shell-v1';
-const RUNTIME = 'potok-dyadi-sashi-runtime-v1';
+const CACHE = 'potok-dyadi-sashi-shell-v2';
+const RUNTIME = 'potok-dyadi-sashi-runtime-v2';
 const OWN_PREFIXES = ['potok-dyadi-sashi-shell-', 'potok-dyadi-sashi-runtime-'];
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg'];
 const ALLOWED_HOSTS = ['cdnjs.cloudflare.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
