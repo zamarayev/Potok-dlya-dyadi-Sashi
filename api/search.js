@@ -56,8 +56,8 @@ async function openLibrary(author, title) {
 }
 async function internetArchive(author, title) {
   const parts = ["mediatype:texts"];
-  if (author) parts.push('creator:("' + author.replace(/"/g, " ") + '")');
-  if (title) parts.push('title:("' + title.replace(/"/g, " ") + '")');
+  if (author) parts.push('creator:"' + author.replace(/"/g, " ") + '"');
+  if (title) parts.push('title:"' + title.replace(/"/g, " ") + '"');
   const params = new URLSearchParams({
     q: parts.join(" AND "),
     fl: "identifier,title,creator,date,year,description,language,licenseurl,mediatype",
@@ -301,11 +301,24 @@ export default async function handler(req, res) {
   const containsAllTerms = (field, query) => {
     const haystack = normalizeSearch(field);
     const haystackLatin = normalizeSearch(transliterateAuthor(haystack));
-    const terms = normalizeSearch(query).split(/\\s+/).filter(Boolean);
-    const latinTerms = normalizeSearch(transliterateAuthor(query)).split(/\\s+/).filter(Boolean);
+    const terms = normalizeSearch(query).split(/\s+/).filter(Boolean);
+    const latinTerms = normalizeSearch(transliterateAuthor(query)).split(/\s+/).filter(Boolean);
+    const fuzzyMatch = (term, text) => text.split(/\s+/).some(word => {
+      if (word.includes(term) || term.includes(word)) return true;
+      if (Math.abs(word.length - term.length) > 1 || Math.min(word.length, term.length) < 5) return false;
+      let i = 0, j = 0, edits = 0;
+      while (i < word.length && j < term.length) {
+        if (word[i] === term[j]) { i++; j++; continue; }
+        if (++edits > 1) return false;
+        if (word.length > term.length) i++;
+        else if (term.length > word.length) j++;
+        else { i++; j++; }
+      }
+      return edits + (i < word.length || j < term.length ? 1 : 0) <= 1;
+    });
     return !!haystack && terms.length > 0 && (
-      terms.every(term => haystack.includes(term)) ||
-      latinTerms.every(term => haystackLatin.includes(term))
+      terms.every(term => fuzzyMatch(term, haystack)) ||
+      latinTerms.every(term => fuzzyMatch(term, haystackLatin))
     );
   };
   const seen = new Set();
