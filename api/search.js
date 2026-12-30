@@ -28,8 +28,8 @@ function safeGutenbergFile(value) {
   const href = safeUrl(value, ["www.gutenberg.org", "aleph.gutenberg.org"]);
   if (!href) return null;
   const url = new URL(href);
-  const cachePath = /^\/cache\/epub\/\d+\/[^/]+\.(?:epub|txt|html?)$/i.test(url.pathname);
-  const ebookPath = /^\/ebooks\/\d+\.(?:epub(?:\.images|\.noimages)?|txt(?:\.utf-8)?|html(?:\.images)?)$/i.test(url.pathname);
+  const cachePath = /^\/cache\/epub\/\d+\/[^/]+\.(?:epub|txt(?:\.utf-8)?|html?)$/i.test(url.pathname);
+  const ebookPath = /^\/ebooks\/\d+\.(?:epub(?:3)?(?:\.images|\.noimages)?|txt(?:\.utf-8)?|html(?:\.images)?)$/i.test(url.pathname);
   return cachePath || ebookPath ? href : null;
 }
 function clean(value, max = 600) {
