@@ -61,7 +61,9 @@ function transliterateAuthor(value) {
 function catalogSearchShortcut(source, url, author, title) {
   const query = [author, title].filter(Boolean).join(" ");
   const target = new URL(url);
-  target.searchParams.set(source === "Lib in UA" ? "s" : "q", query);
+  const parameter = source === "Lib in UA" ? "s" :
+    source === "УкрЛіб" ? "Q" : source === "Lib.ru" ? "Search" : "q";
+  target.searchParams.set(parameter, query);
   return {
     id: "search:" + source.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
     title: "Пошук у каталозі: " + query,
@@ -360,6 +362,8 @@ async function handler(req, res) {
     ["Library of Congress", () => searchVariants(locBooks)],
     ["Project Gutenberg", () => searchVariants(gutenberg)],
     ["Libruk", () => librukAuthor(author, title)],
+    ["УкрЛіб", async () => [catalogSearchShortcut("УкрЛіб", "https://www.ukrlib.com.ua/search.php", author, title)]],
+    ["Lib.ru", async () => [catalogSearchShortcut("Lib.ru", "https://lib.ru/TitleSearch", author, title)]],
     ["Беринда", async () => [catalogSearchShortcut("Беринда", "https://berynda.org/search", author, title)]],
     ["Lib in UA", async () => [catalogSearchShortcut("Lib in UA", "https://lib.in.ua/", author, title)]],
     ["Викитека (рус.)", () => wikisource("ru.wikisource.org", "Викитека", author, title)],
@@ -398,10 +402,8 @@ async function handler(req, res) {
   };
   const seen = new Set();
   const unique = results.filter(item => {
-    if (!item.externalSearch) {
-      if (author && !containsAllTerms(item.author, author)) return false;
-      if (title && !containsAllTerms(item.title, title)) return false;
-    }
+    if (author && !containsAllTerms(item.author, author)) return false;
+    if (title && !containsAllTerms(item.title, title)) return false;
     const key = (item.source + "|" + item.title + "|" + item.author).toLocaleLowerCase();
     if (seen.has(key)) return false; seen.add(key); return true;
   });
