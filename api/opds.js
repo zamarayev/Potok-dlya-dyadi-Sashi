@@ -99,9 +99,9 @@ function parseFeed(xml, base) {
     const block = match[1], itemLinks = links(block, base);
     const acquisition = itemLinks.find(link => /opds-spec\.org\/acquisition/i.test(link.rel));
     const alternate = itemLinks.find(link => /(?:^|\s)alternate(?:\s|$)/i.test(link.rel)) || itemLinks.find(link => /html/i.test(link.type));
-    const licenseLink = itemLinks.find(link => /(?:^|\\s)license(?:\\s|$)/i.test(link.rel));
+    const licenseLink = itemLinks.find(link => /(?:^|\s)license(?:\s|$)/i.test(link.rel));
     const rights = [tag(block, "rights"), tag(block, "license"), licenseLink?.title || "", licenseLink?.href || ""].filter(Boolean).join(" ");
-    const allowed = /public\\s*domain|public-domain|creativecommons\\.org|creative commons|\\bcc0\\b|\\bcc[- ]by(?:[- ]sa)?\\b/i.test(rights);
+    const allowed = /public\s*domain|public-domain|creativecommons\.org|creative commons|\bcc0\b|\bcc[- ]by(?:[- ]sa)?\b/i.test(rights);
     const sameHostAcquisition = acquisition && new URL(acquisition.href).hostname === new URL(base).hostname;
     const author = [...block.matchAll(/<(?:[\w.-]+:)?author\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?author\s*>/gi)]
       .map(item => tag(item[1], "name")).filter(Boolean).join(", ");
