@@ -237,8 +237,20 @@ export default async function handler(req, res) {
     if (result.status === "fulfilled") { results.push(...result.value); sources.push({ name: tasks[index][0], ok: true, count: result.value.length }); }
     else sources.push({ name: tasks[index][0], ok: false, error: String(result.reason?.message || "Источник временно недоступен").slice(0, 160) });
   });
+  // Search must match the requested metadata field, never arbitrary book text.
+  // Every word in the query must occur in the corresponding catalog field.
+  const normalizeSearch = value => String(value || "").normalize("NFKD")
+    .replace(/[\\u0300-\\u036f]/g, "").toLocaleLowerCase()
+    .replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
+  const containsAllTerms = (field, query) => {
+    const haystack = normalizeSearch(field);
+    const terms = normalizeSearch(query).split(/\\s+/).filter(Boolean);
+    return !!haystack && terms.length > 0 && terms.every(term => haystack.includes(term));
+  };
   const seen = new Set();
   const unique = results.filter(item => {
+    if (author && !containsAllTerms(item.author, author)) return false;
+    if (title && !containsAllTerms(item.title, title)) return false;
     const key = (item.source + "|" + item.title + "|" + item.author).toLocaleLowerCase();
     if (seen.has(key)) return false; seen.add(key); return true;
   });
