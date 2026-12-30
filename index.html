@@ -1051,16 +1051,16 @@ async function downloadShelfBook(id,button){
   try{
     const meta=await dbMeta(id),record=await dbBook(id);
     if(!meta||!record||!Array.isArray(record.chs))throw new Error(L('Книга недоступна в локальной библиотеке.'));
-    const chapters=record.chs.map((ch,index)=>{
+    const chapters=record.chs.map(ch=>{
       const heading=String(ch&&ch.t||'').trim();
       const body=String(ch&&ch.text||'').trim();
-      return [heading&&heading!=='Текст'?heading:'',body].filter(Boolean).join('\\n\\n');
+      return [heading&&heading!=='Текст'?heading:'',body].filter(Boolean).join('\n\n');
     }).filter(Boolean);
     if(!chapters.length)throw new Error(L('Книга недоступна в локальной библиотеке.'));
-    const content='\\uFEFF'+meta.title+'\\n\\n'+chapters.join('\\n\\n');
+    const content='\uFEFF'+meta.title+'\n\n'+chapters.join('\n\n');
     const blob=new Blob([content],{type:'text/plain;charset=utf-8'});
     const url=URL.createObjectURL(blob),a=document.createElement('a');
-    const filename=String(meta.title||'book').replace(/[\\\\/:*?"<>|\\x00-\\x1F]/g,'_').replace(/\\s+/g,' ').trim().slice(0,100)||'book';
+    const filename=String(meta.title||'book').replace(/[<>:"\/\\|?*]/g,'_').replace(/[\u0000-\u001F]/g,'').replace(/\s+/g,' ').trim().slice(0,100)||'book';
     a.href=url;a.download=filename+'.txt';a.style.display='none';document.body.append(a);a.click();a.remove();
     setTimeout(()=>URL.revokeObjectURL(url),30000);
     $('msg').textContent=L('Текст книги сохранён в формате TXT.');
