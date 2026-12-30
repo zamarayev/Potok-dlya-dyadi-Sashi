@@ -378,11 +378,27 @@ async function handler(req, res) {
   // Search must match the requested metadata field, never arbitrary book text.
   // Every word in the query must occur in the corresponding catalog field.
   const normalizeSearch = value => normalizeQuery(value);
+  const transliterationVariants = value => {
+    const map = {
+      а:["a"], б:["b"], в:["v"], г:["g","h"], ґ:["g"], д:["d"], е:["e","ye"],
+      ё:["yo","e"], ж:["zh"], з:["z"], и:["i","y"], і:["i"], ї:["yi","i"],
+      й:["y","i"], к:["k"], л:["l"], м:["m"], н:["n"], о:["o"], п:["p"],
+      р:["r"], с:["s"], т:["t"], у:["u"], ф:["f"], х:["kh","h"], ц:["ts"],
+      ч:["ch"], ш:["sh"], щ:["shch"], ъ:[""], ы:["y"], ь:[""], э:["e"],
+      ю:["yu","iu"], я:["ya","ia"], є:["ye","ie"]
+    };
+    let variants = [""];
+    for (const char of String(value || "").toLocaleLowerCase()) {
+      const choices = map[char] || [char];
+      variants = variants.flatMap(prefix => choices.map(choice => prefix + choice)).slice(0, 128);
+    }
+    return [...new Set(variants.map(normalizeSearch).filter(Boolean))];
+  };
   const containsAllTerms = (field, query) => {
     const haystack = normalizeSearch(field);
-    const haystackLatin = normalizeSearch(transliterateAuthor(haystack));
+    const haystackLatin = normalizeSearch(haystack);
     const terms = normalizeSearch(query).split(/\s+/).filter(Boolean);
-    const latinTerms = normalizeSearch(transliterateAuthor(query)).split(/\s+/).filter(Boolean);
+    const latinVariants = transliterationVariants(query).map(value => value.split(/\s+/).filter(Boolean));
     const fuzzyMatch = (term, text) => text.split(/\s+/).some(word => {
       if (word.includes(term) || term.includes(word)) return true;
       if (Math.abs(word.length - term.length) > 1 || Math.min(word.length, term.length) < 5) return false;
@@ -398,7 +414,7 @@ async function handler(req, res) {
     });
     return !!haystack && terms.length > 0 && (
       terms.every(term => fuzzyMatch(term, haystack)) ||
-      latinTerms.every(term => fuzzyMatch(term, haystackLatin))
+      latinVariants.some(variant => variant.length > 0 && variant.every(term => fuzzyMatch(term, haystackLatin)))
     );
   };
   const seen = new Set();
