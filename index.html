@@ -494,6 +494,14 @@ let activeBookGroup='';
 $('booksearch').onclick=searchBooks;
 $('searchauthor').addEventListener('keydown',e=>{if(e.key==='Enter')searchBooks()});
 $('searchtitle').addEventListener('keydown',e=>{if(e.key==='Enter')searchBooks()});
+function renderBookSearchChoices(){
+  const list=$('searchresults');list.textContent='';
+  const actions=document.createElement('div');actions.style.display='flex';actions.style.flexWrap='wrap';actions.style.gap='8px';actions.style.marginTop='10px';
+  const add=(group,label)=>{const b=document.createElement('button');b.type='button';b.className='main';b.textContent=label;b.onclick=()=>renderBookSearchGroup(group);actions.append(b)};
+  if(bookSearchGroups.download.length)add('download','Книги для скачивания ('+bookSearchGroups.download.length+')');
+  if(bookSearchGroups.online.length)add('online','Книги для онлайн-чтения ('+bookSearchGroups.online.length+')');
+  list.append(actions);
+}
 function renderBookSearchGroup(group){
   activeBookGroup=group;
   const list=$('searchresults');list.textContent='';
@@ -535,9 +543,9 @@ async function searchBooks(){
     bookSearchGroups.online=bookSearchResults.filter(book=>!(book.importSource||book.downloadUrl)&&(book.readUrl||book.recordUrl));
     const downloads=bookSearchGroups.download.length,online=bookSearchGroups.online.length;
     if(!downloads&&!online){status.textContent='Книги не найдены. Попробуй другой запрос.';return}
-    if(!downloads){status.textContent='Для скачивания книг нет.';renderBookSearchGroup('online');return}
+    if(!downloads){status.textContent='Нет книг для скачивания.';renderBookSearchChoices();return}
     status.textContent='Выбери, какие книги показать.';
-    renderBookSearchGroup('download');
+    renderBookSearchChoices();
   }catch(error){status.textContent='Поиск не выполнен: '+error.message}
   finally{button.disabled=false}
 }
