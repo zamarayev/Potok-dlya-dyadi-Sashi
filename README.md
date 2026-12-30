@@ -15,7 +15,6 @@
 
 Поиск по автору и названию обращается к независимым каталогам:
 
-- Open Library
 - Google Books
 - Internet Archive
 - Library of Congress
