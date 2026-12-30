@@ -201,18 +201,42 @@ async function gutenberg(author, title) {
   });
 }
 async function wikisource(host, source, author, title) {
-  const query = [title, author].filter(Boolean).join(" ");
-  const params = new URLSearchParams({
-    action: "query", generator: "search", gsrsearch: query, gsrlimit: "8",
-    prop: "extracts|info", exintro: "1", explaintext: "1", inprop: "url",
-    format: "json", formatversion: "2"
-  });
-  const data = await get("https://" + host + "/w/api.php?" + params);
-  return ((data.query && data.query.pages) || []).map(page => {
+  const api = "https://" + host + "/w/api.php";
+  let pages = [];
+  if (author) {
+    // Author pages are the reliable metadata index: their links point to works by that author.
+    // Search only the dedicated author namespace, never arbitrary mentions in book text.
+    const authorParams = new URLSearchParams({
+      action: "query", generator: "search", gsrsearch: author, gsrnamespace: "102", gsrlimit: "5",
+      prop: "links|info", plnamespace: "0", pllimit: "50", inprop: "url",
+      format: "json", formatversion: "2"
+    });
+    const authorData = await get(api + "?" + authorParams);
+    const authorPages = (authorData.query && authorData.query.pages) || [];
+    const titles = [...new Set(authorPages.flatMap(page => (page.links || []).map(link => link.title)).filter(Boolean))].slice(0, 40);
+    if (titles.length) {
+      const workParams = new URLSearchParams({
+        action: "query", titles: titles.join("|"), prop: "extracts|info",
+        exintro: "1", explaintext: "1", inprop: "url",
+        format: "json", formatversion: "2"
+      });
+      const workData = await get(api + "?" + workParams);
+      pages = (workData.query && workData.query.pages) || [];
+    }
+  } else if (title) {
+    const titleParams = new URLSearchParams({
+      action: "query", generator: "search", gsrsearch: title, gsrnamespace: "0", gsrlimit: "12",
+      prop: "extracts|info", exintro: "1", explaintext: "1", inprop: "url",
+      format: "json", formatversion: "2"
+    });
+    const titleData = await get(api + "?" + titleParams);
+    pages = (titleData.query && titleData.query.pages) || [];
+  }
+  return pages.map(page => {
     const read = safeUrl(page.fullurl, [host]);
     return {
       id: "ws:" + host + ":" + page.pageid, title: clean(page.title) || "Без названия",
-      author: "", year: null, source, description: clean(page.extract),
+      author: author || "", year: null, source, description: clean(page.extract),
       downloadUrl: null, importSource: { host, pageid: page.pageid }, readUrl: read, recordUrl: read, kind: "full",
       accessNote: "Полный текст можно добавить на полку. Викитека публикует произведения в общественном достоянии или под свободными лицензиями; проверь применимость прав в своей стране. Источник и авторство сохраняются в книге."
     };
@@ -334,10 +358,8 @@ async function handler(req, res) {
     ["Libruk", () => librukAuthor(author, title)],
     ["Беринда", async () => [catalogSearchShortcut("Беринда", "https://berynda.org/search", author, title)]],
     ["Lib in UA", async () => [catalogSearchShortcut("Lib in UA", "https://lib.in.ua/", author, title)]],
-    ...(author ? [] : [
-      ["Викитека (рус.)", () => wikisource("ru.wikisource.org", "Викитека", author, title)],
-      ["Вікіджерела", () => wikisource("uk.wikisource.org", "Вікіджерела", author, title)]
-    ])
+    ["Викитека (рус.)", () => wikisource("ru.wikisource.org", "Викитека", author, title)],
+    ["Вікіджерела", () => wikisource("uk.wikisource.org", "Вікіджерела", author, title)]
   ];  const settled = await Promise.allSettled(tasks.map(task => task[1]()));
   const results = [], sources = [];
   settled.forEach((result, index) => {
