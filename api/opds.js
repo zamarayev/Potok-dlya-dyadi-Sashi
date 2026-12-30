@@ -81,13 +81,13 @@ function xmlDecode(value) {
 function tag(block, name) {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const match = block.match(new RegExp("<(?:[\\w.-]+:)?" + escaped + "\\b[^>]*>([\\s\\S]*?)<\\/(?:[\\w.-]+:)?" + escaped + "\\s*>", "i"));
-  return match ? xmlDecode(match[1].replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim()) : "";
+  return match ? xmlDecode(match[1].replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()) : "";
 }
 function links(block, base) {
   const out = [];
-  for (const match of block.matchAll(/<(?:[\\w.-]+:)?link\\b([^>]*)\\/?\\s*>/gi)) {
+  for (const match of block.matchAll(/<(?:[\w.-]+:)?link\b([^>]*)\/?\s*>/gi)) {
     const attrs = {};
-    for (const a of match[1].matchAll(/([\\w:.-]+)\\s*=\\s*(["'])(.*?)\\2/g)) attrs[a[1].toLowerCase()] = xmlDecode(a[3]);
+    for (const a of match[1].matchAll(/([\w:.-]+)\s*=\s*(["'])(.*?)\2/g)) attrs[a[1].toLowerCase()] = xmlDecode(a[3]);
     if (!attrs.href) continue;
     try { out.push({ rel: attrs.rel || "", type: attrs.type || "", href: new URL(attrs.href, base).href, title: attrs.title || "" }); } catch (_) {}
   }
@@ -95,13 +95,13 @@ function links(block, base) {
 }
 function parseFeed(xml, base) {
   const entries = [];
-  for (const match of xml.matchAll(/<(?:[\\w.-]+:)?entry\\b[^>]*>([\\s\\S]*?)<\\/(?:[\\w.-]+:)?entry\\s*>/gi)) {
+  for (const match of xml.matchAll(/<(?:[\w.-]+:)?entry\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?entry\s*>/gi)) {
     const block = match[1], itemLinks = links(block, base);
-    const acquisition = itemLinks.find(link => /opds-spec\\.org\\/acquisition/i.test(link.rel));
-    const alternate = itemLinks.find(link => /(?:^|\\s)alternate(?:\\s|$)/i.test(link.rel)) || itemLinks.find(link => /html/i.test(link.type));
+    const acquisition = itemLinks.find(link => /opds-spec\.org\/acquisition/i.test(link.rel));
+    const alternate = itemLinks.find(link => /(?:^|\s)alternate(?:\s|$)/i.test(link.rel)) || itemLinks.find(link => /html/i.test(link.type));
     const rights = [tag(block, "rights"), tag(block, "license")].filter(Boolean).join(" ");
-    const allowed = /public\\s*domain|public-domain|creativecommons\\.org|creative commons|\\bcc0\\b|\\bcc[- ]by(?:[- ]sa)?\\b/i.test(rights);
-    const author = [...block.matchAll(/<(?:[\\w.-]+:)?author\\b[^>]*>([\\s\\S]*?)<\\/(?:[\\w.-]+:)?author\\s*>/gi)]
+    const allowed = /public\s*domain|public-domain|creativecommons\.org|creative commons|\bcc0\b|\bcc[- ]by(?:[- ]sa)?\b/i.test(rights);
+    const author = [...block.matchAll(/<(?:[\w.-]+:)?author\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?author\s*>/gi)]
       .map(item => tag(item[1], "name")).filter(Boolean).join(", ");
     const title = tag(block, "title");
     if (!title) continue;
@@ -116,16 +116,16 @@ function parseFeed(xml, base) {
     });
   }
   const feedLinks = links(xml, base);
-  const search = feedLinks.find(link => /(?:^|\\s)search(?:\\s|$)/i.test(link.rel));
-  const next = feedLinks.find(link => /(?:^|\\s)next(?:\\s|$)/i.test(link.rel));
+  const search = feedLinks.find(link => /(?:^|\s)search(?:\s|$)/i.test(link.rel));
+  const next = feedLinks.find(link => /(?:^|\s)next(?:\s|$)/i.test(link.rel));
   return { entries, search, next };
 }
 async function readFeed(url, expectedHost) {
   const response = await fetchPublic(url, expectedHost);
   const type = response.headers.get("content-type") || "";
-  if (!/xml|atom|opds|text\\//i.test(type)) throw new Error("Ссылка не вернула OPDS/XML-каталог.");
+  if (!/xml|atom|opds|text\//i.test(type)) throw new Error("Ссылка не вернула OPDS/XML-каталог.");
   const xml = (await response.text()).slice(0, 4 * 1024 * 1024);
-  if (!/<(?:[\\w.-]+:)?feed\\b/i.test(xml)) throw new Error("В ответе не найден Atom/OPDS feed.");
+  if (!/<(?:[\w.-]+:)?feed\b/i.test(xml)) throw new Error("В ответе не найден Atom/OPDS feed.");
   return { xml, url: response.url || url, parsed: parseFeed(xml, response.url || url) };
 }
 async function searchCatalog(req, res) {
@@ -166,7 +166,7 @@ async function downloadFile(req, res) {
   const end = Math.min(start + CHUNK_BYTES - 1, Number.isSafeInteger(req.body?.end) && req.body.end >= start ? req.body.end : start + CHUNK_BYTES - 1);
   if (start >= MAX_FILE_BYTES) return json(res, 413, { error: "Файл превышает лимит 20 МБ." });
   try {
-    const response = await fetchPublic(url.href, host);
+    const response = await fetchPublic(url.href, host, { Range: `bytes=${start}-${end}` });
     const reader = response.body?.getReader();
     const chunks = []; let size = 0;
     if (reader) {
@@ -181,7 +181,7 @@ async function downloadFile(req, res) {
     for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
     const range = response.headers.get("content-range") || "";
     let total = null, actualStart = start;
-    const match = range.match(/^bytes (\\d+)-(\\d+)\\/(\\d+)$/i);
+    const match = range.match(/^bytes (\d+)-(\d+)\/(\d+)$/i);
     if (match) { actualStart = Number(match[1]); total = Number(match[3]); }
     else if (response.status === 200) { if (start) throw new Error("Каталог не поддерживает продолжение загрузки."); total = size; }
     if (total !== null && total > MAX_FILE_BYTES) throw new Error("Файл превышает лимит 20 МБ.");
