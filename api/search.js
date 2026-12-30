@@ -206,13 +206,17 @@ async function wikisource(host, source, author, title) {
   if (author) {
     // Author pages are the reliable metadata index: their links point to works by that author.
     // Search only the dedicated author namespace, never arbitrary mentions in book text.
-    const authorParams = new URLSearchParams({
-      action: "query", generator: "search", gsrsearch: author, gsrnamespace: "102", gsrlimit: "5",
-      prop: "links|info", plnamespace: "0", pllimit: "50", inprop: "url",
-      format: "json", formatversion: "2"
-    });
-    const authorData = await get(api + "?" + authorParams);
-    const authorPages = (authorData.query && authorData.query.pages) || [];
+    const authorQueries = [...new Set([author, ...author.split(/\\s+(?:и|та|and|&)\\s+/i)].map(value => value.trim()).filter(Boolean))];
+    const authorGroups = await Promise.all(authorQueries.map(async query => {
+      const authorParams = new URLSearchParams({
+        action: "query", generator: "search", gsrsearch: query, gsrnamespace: "102", gsrlimit: "5",
+        prop: "links|info", plnamespace: "0", pllimit: "50", inprop: "url",
+        format: "json", formatversion: "2"
+      });
+      const authorData = await get(api + "?" + authorParams);
+      return (authorData.query && authorData.query.pages) || [];
+    }));
+    const authorPages = authorGroups.flat();
     const titles = [...new Set(authorPages.flatMap(page => (page.links || []).map(link => link.title)).filter(Boolean))].slice(0, 40);
     if (titles.length) {
       const workParams = new URLSearchParams({
