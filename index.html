@@ -1017,17 +1017,29 @@ async function dbDel(id){
 }
 async function dbSave(id,title,list,pos){
   if(!db)throw new Error('Локальная библиотека недоступна: браузер не открыл хранилище книг.');
-  await new Promise((resolve,reject)=>{
+  const count=list.reduce((n,ch)=>n+String(ch&&ch.text||'').split(/\\s+/).filter(Boolean).length,0);
+  const write=()=>new Promise((resolve,reject)=>{
     let t;
     try{
       t=db.transaction(['meta','books'],'readwrite');
-      t.objectStore('meta').put({id,title,words:words.length,pos,ts:Date.now()});
+      t.objectStore('meta').put({id,title,words:count,pos,ts:Date.now()});
       t.objectStore('books').put({id,chs:list});
     }catch(e){reject(e);return}
     t.oncomplete=resolve;
     t.onerror=()=>reject(t.error||new Error('Ошибка записи в локальную библиотеку.'));
     t.onabort=()=>reject(t.error||new Error('Сохранение книги отменено браузером.'));
   });
+  try{await write()}catch(error){
+    const quota=error&&(/quota/i.test(error.name||'')||/quota|storage.*full|недостаточно места/i.test(error.message||''));
+    if(!quota)throw error;
+    const all=(await dbAll()).filter(m=>m.id!==id).sort((a,b)=>(a.ts||0)-(b.ts||0));
+    if(!all.length)throw new Error('В хранилище телефона закончилось место. Освободите место в памяти браузера и повторите добавление.');
+    await dbDel(all[0].id);
+    try{await write()}catch(retryError){
+      if(retryError&&(/quota/i.test(retryError.name||'')||/quota|storage.*full/i.test(retryError.message||'')))throw new Error('В хранилище телефона не хватает места для этой книги. Удалите несколько книг с полки или освободите место в памяти браузера.');
+      throw retryError;
+    }
+  }
   const savedMeta=await dbMeta(id),savedBook=await dbBook(id);
   if(!savedMeta||!savedBook||!Array.isArray(savedBook.chs))throw new Error('Браузер не подтвердил сохранение книги на полку.');
   const all=(await dbAll()).sort((a,b)=>b.ts-a.ts);
@@ -1043,11 +1055,13 @@ function savePosSoon(){mirror();clearTimeout(sps);sps=setTimeout(async()=>{await
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){mirror();savePos()}});
 addEventListener('pagehide',()=>{mirror();savePos()});
 async function openParsed(id,title,list){
-  stop();setBook(list);bookId=id;bkTitle=title;
+  stop();
   const m=await dbMeta(id);
+  const count=list.reduce((n,ch)=>n+String(ch&&ch.text||'').split(/\\s+/).filter(Boolean).length,0);
   let pos=lsPos(id);if(pos===null)pos=m?(m.pos||0):0;
-  if(pos>=words.length-3)pos=0;
+  if(pos>=count-3)pos=0;
   await dbSave(id,title,list,pos);
+  setBook(list);bookId=id;bkTitle=title;
   if(pos>0){i=pos;show()}
   try{localStorage.setItem('flow-last',id)}catch(e){}
   await renderList();autoVoice();if(pk&&S.chars)pkSay('О, нова книжка! Будемо читати разом?');return pos;
