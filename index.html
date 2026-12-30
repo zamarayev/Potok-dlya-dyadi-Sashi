@@ -673,7 +673,7 @@ async function searchOpdsCatalog(){
       if(book.rights){const rights=document.createElement('p');rights.className='hint';rights.textContent='Права: '+book.rights.slice(0,240);row.append(rights)}
       if(book.downloadUrl&&book.licenseConfirmed){
         const get=document.createElement('button');get.className='main';get.type='button';get.style.width='100%';get.textContent='Скачать на книжную полку'+(book.downloadFormat?' ('+book.downloadFormat+')':'');
-        get.onclick=()=>downloadOpdsBook(book,catalogUrl,get);row.append(get);
+        get.onclick=()=>downloadOpdsBook(book,catalogUrl,data.feedUrl,get);row.append(get);
       }else if(book.downloadUrl){
         const note=document.createElement('p');note.className='hint';note.textContent='Файл в каталоге есть, но лицензия не подтверждена — загрузка отключена.';row.append(note);
       }
@@ -684,13 +684,13 @@ async function searchOpdsCatalog(){
   }catch(error){status.textContent='Ошибка OPDS: '+(error.message||String(error))}
   finally{button.disabled=false}
 }
-async function downloadOpdsBook(book,catalogUrl,button){
+async function downloadOpdsBook(book,catalogUrl,feedUrl,button){
   const status=$('opdsmsg');button.disabled=true;
   try{
     const parts=[];let offset=0,totalSize=null,done=false;
     while(!done){
       status.textContent='Скачиваю '+book.title+'… '+(totalSize?'('+Math.round(offset/totalSize*100)+'%)':'');
-      const response=await fetch('/api/opds',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'download',catalogUrl,url:book.downloadUrl,start:offset,end:offset+2*1024*1024-1})});
+      const response=await fetch('/api/opds',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'download',catalogUrl,feedUrl,url:book.downloadUrl,start:offset,end:offset+2*1024*1024-1})});
       if(!response.ok){let d={};try{d=await response.json()}catch(e){}throw new Error(d.error||'Не удалось скачать файл.')}
       const part=new Uint8Array(await response.arrayBuffer());if(!part.length)throw new Error('Каталог вернул пустой файл.');
       const actualStart=Number(response.headers.get('X-File-Start')||offset);
