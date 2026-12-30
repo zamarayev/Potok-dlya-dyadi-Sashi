@@ -18,6 +18,20 @@ async function get(url) {
     return await response.json();
   } finally { clearTimeout(timer); }
 }
+async function getText(url) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    const response = await fetch(url, { signal: controller.signal, headers: { Accept: "text/html" } });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    return (await response.text()).slice(0, 3 * 1024 * 1024);
+  } finally { clearTimeout(timer); }
+}
+function decodeHtml(value) {
+  return String(value || "").replace(/&nbsp;|&#160;/gi, " ")
+    .replace(/&amp;/gi, "&").replace(/&quot;|&#34;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">");
+}
 function safeUrl(value, hosts) {
   try {
     const url = new URL(value);
@@ -61,6 +75,42 @@ function catalogSearchShortcut(source, url, author, title) {
     kind: "catalog-search",
     externalSearch: true
   };
+}
+async function librukAuthor(author, title) {
+  if (!author) return [];
+  const html = await getText("https://libruk.com.ua/writers/");
+  const terms = normalizeQuery(author).split(/\s+/).filter(Boolean);
+  const anchors = html.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi);
+  let authorUrl = null, authorName = "";
+  for (const match of anchors) {
+    const href = safeUrl(new URL(match[1], "https://libruk.com.ua").href, ["libruk.com.ua"]);
+    const label = normalizeQuery(decodeHtml(match[2].replace(/<[^>]*>/g, " ")));
+    if (!href || !href.startsWith("https://libruk.com.ua/") || href === "https://libruk.com.ua/writers/") continue;
+    if (terms.length && terms.every(term => label.includes(term))) {
+      authorUrl = href; authorName = clean(decodeHtml(match[2].replace(/<[^>]*>/g, " ")), 180); break;
+    }
+  }
+  if (!authorUrl) return [];
+  const page = await getText(authorUrl);
+  const heading = page.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i);
+  const name = clean(decodeHtml((heading && heading[1] || authorName).replace(/<[^>]*>/g, " ")), 180) || author;
+  return [{
+    id: "libruk-author:" + authorUrl,
+    title: "Твори автора: " + name,
+    author: name,
+    year: null,
+    source: "Libruk",
+    description: "Сторінка автора в українській електронній бібліотеці. На ній зібрано перелік творів; доступність читання та файлів указана для кожного твору окремо.",
+    downloadUrl: null,
+    readUrl: authorUrl,
+    recordUrl: authorUrl,
+    kind: "catalog-search",
+    externalSearch: true
+  }];
+}
+function normalizeQuery(value) {
+  return String(value || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 async function openLibrary(author, title) {
   const params = new URLSearchParams({ limit: "10", fields: "key,title,author_name,first_publish_year,edition_count,has_fulltext,ia" });
@@ -301,6 +351,7 @@ export default async function handler(req, res) {
     ["Internet Archive", () => searchVariants(internetArchive)],
     ["Library of Congress", () => searchVariants(locBooks)],
     ["Project Gutenberg", () => searchVariants(gutenberg)],
+    ["Libruk", () => librukAuthor(author, title)],
     ["Беринда", async () => [catalogSearchShortcut("Беринда", "https://berynda.org/search", author, title)]],
     ["Lib in UA", async () => [catalogSearchShortcut("Lib in UA", "https://lib.in.ua/", author, title)]],
     ...(author ? [] : [
@@ -315,9 +366,7 @@ export default async function handler(req, res) {
   });
   // Search must match the requested metadata field, never arbitrary book text.
   // Every word in the query must occur in the corresponding catalog field.
-  const normalizeSearch = value => String(value || "").normalize("NFKD")
-    .replace(/[\\u0300-\\u036f]/g, "").toLocaleLowerCase()
-    .replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
+  const normalizeSearch = value => normalizeQuery(value);
   const containsAllTerms = (field, query) => {
     const haystack = normalizeSearch(field);
     const haystackLatin = normalizeSearch(transliterateAuthor(haystack));
