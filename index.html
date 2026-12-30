@@ -513,7 +513,10 @@ async function searchBooks(){
       if(book.description){const desc=document.createElement('p');desc.className='hint';desc.textContent=book.description;row.append(desc)}
       const note=document.createElement('p');note.className='hint';
       note.textContent=book.accessNote||'Доступность полного текста не подтверждена.';row.append(note);
-      if(book.downloadUrl){
+      if(book.importSource){
+        const get=document.createElement('button');get.className='main';get.type='button';get.style.width='100%';get.textContent='Добавить полный текст на книжную полку';
+        get.onclick=()=>importWikisourceBook(book,get);row.append(get);
+      }else if(book.downloadUrl){
         const get=document.createElement('button');get.className='main';get.type='button';get.style.width='100%';get.textContent='Скачать полностью на книжную полку'+(book.downloadFormat?' ('+book.downloadFormat+')':'');
         get.onclick=()=>downloadSearchBook(book,get);row.append(get);
       }else if(book.kind==='full'){
@@ -529,6 +532,23 @@ async function searchBooks(){
       list.append(row);
     });
   }catch(error){status.textContent='Поиск не выполнен: '+error.message}
+  finally{button.disabled=false}
+}
+async function importWikisourceBook(book,button){
+  const status=$('searchmsg');button.disabled=true;
+  try{
+    status.textContent='Получаю полный текст из '+book.source+'…';
+    const response=await fetch('/api/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'import-wikisource',host:book.importSource.host,pageid:book.importSource.pageid})});
+    const data=await response.json();if(!response.ok)throw new Error(data.error||'Не удалось получить полный текст.');
+    const parsed=new DOMParser().parseFromString(data.html,'text/html');
+    const blocks=htmlBlocks(parsed).filter(text=>text.trim().length>0);
+    const fullText=blocks.join('\\n\\n');
+    if(fullText.length<500)throw new Error('На странице не найден достаточно полный текст произведения.');
+    const attribution='Источник: '+data.source+'\\nЛицензия: '+data.license+'\\nАвторство: '+(book.author||'указано на странице источника')+'. Проверь условия использования произведения в своей стране.';
+    await openParsed('wikisource|'+book.id,data.title||book.title,[{t:'Источник и условия использования',text:attribution},{t:'Полный текст',text:fullText}]);
+    status.textContent='Готово: «'+(data.title||book.title)+'» добавлена на книжную полку. Источник и сведения об условиях использования сохранены.';
+    $('msg').textContent='Открыто: '+(data.title||book.title)+' · Викитека';
+  }catch(error){status.textContent="Не удалось добавить книгу: "+error.message}
   finally{button.disabled=false}
 }
 async function downloadSearchBook(book,button){
