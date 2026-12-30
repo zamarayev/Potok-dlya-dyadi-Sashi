@@ -35,6 +35,33 @@ function safeGutenbergFile(value) {
 function clean(value, max = 600) {
   return String(value || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 }
+function transliterateAuthor(value) {
+  return String(value || "").toLocaleLowerCase()
+    .replace(/[а-яёіїєґ]/g, char => ({
+      а:"a", б:"b", в:"v", г:"h", ґ:"g", д:"d", е:"e", ё:"yo", ж:"zh", з:"z",
+      и:"y", і:"i", ї:"yi", й:"y", к:"k", л:"l", м:"m", н:"n", о:"o", п:"p",
+      р:"r", с:"s", т:"t", у:"u", ф:"f", х:"kh", ц:"ts", ч:"ch", ш:"sh",
+      щ:"shch", ъ:"", ы:"y", ь:"", э:"e", ю:"yu", я:"ya", є:"ye"
+    })[char] || char);
+}
+function catalogSearchShortcut(source, url, author, title) {
+  const query = [author, title].filter(Boolean).join(" ");
+  const target = new URL(url);
+  target.searchParams.set(source === "Lib in UA" ? "s" : "q", query);
+  return {
+    id: "search:" + source.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+    title: "Пошук у каталозі: " + query,
+    author: author || "",
+    year: null,
+    source,
+    description: "Це перехід до результатів пошуку на сайті каталогу. Доступність повного тексту та умови читання визначає сам каталог.",
+    downloadUrl: null,
+    readUrl: target.href,
+    recordUrl: target.href,
+    kind: "catalog-search",
+    externalSearch: true
+  };
+}
 async function openLibrary(author, title) {
   const params = new URLSearchParams({ limit: "10", fields: "key,title,author_name,first_publish_year,edition_count,has_fulltext,ia" });
   if (title) params.set("title", title);
@@ -274,12 +301,13 @@ export default async function handler(req, res) {
     ["Internet Archive", () => searchVariants(internetArchive)],
     ["Library of Congress", () => searchVariants(locBooks)],
     ["Project Gutenberg", () => searchVariants(gutenberg)],
+    ["Беринда", async () => [catalogSearchShortcut("Беринда", "https://berynda.org/search", author, title)]],
+    ["Lib in UA", async () => [catalogSearchShortcut("Lib in UA", "https://lib.in.ua/", author, title)]],
     ...(author ? [] : [
       ["Викитека (рус.)", () => wikisource("ru.wikisource.org", "Викитека", author, title)],
       ["Вікіджерела", () => wikisource("uk.wikisource.org", "Вікіджерела", author, title)]
     ])
-  ];
-  const settled = await Promise.allSettled(tasks.map(task => task[1]()));
+  ];  const settled = await Promise.allSettled(tasks.map(task => task[1]()));
   const results = [], sources = [];
   settled.forEach((result, index) => {
     if (result.status === "fulfilled") { results.push(...result.value); sources.push({ name: tasks[index][0], ok: true, count: result.value.length }); }
@@ -287,13 +315,6 @@ export default async function handler(req, res) {
   });
   // Search must match the requested metadata field, never arbitrary book text.
   // Every word in the query must occur in the corresponding catalog field.
-  const transliterateAuthor = value => String(value || "").toLocaleLowerCase()
-    .replace(/[а-яёіїєґ]/g, char => ({
-      а:"a", б:"b", в:"v", г:"h", ґ:"g", д:"d", е:"e", ё:"yo", ж:"zh", з:"z",
-      и:"y", і:"i", ї:"yi", й:"y", к:"k", л:"l", м:"m", н:"n", о:"o", п:"p",
-      р:"r", с:"s", т:"t", у:"u", ф:"f", х:"kh", ц:"ts", ч:"ch", ш:"sh",
-      щ:"shch", ъ:"", ы:"y", ь:"", э:"e", ю:"yu", я:"ya", є:"ye"
-    })[char] || char);
   const normalizeSearch = value => String(value || "").normalize("NFKD")
     .replace(/[\\u0300-\\u036f]/g, "").toLocaleLowerCase()
     .replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
@@ -322,8 +343,10 @@ export default async function handler(req, res) {
   };
   const seen = new Set();
   const unique = results.filter(item => {
-    if (author && !containsAllTerms(item.author, author)) return false;
-    if (title && !containsAllTerms(item.title, title)) return false;
+    if (!item.externalSearch) {
+      if (author && !containsAllTerms(item.author, author)) return false;
+      if (title && !containsAllTerms(item.title, title)) return false;
+    }
     const key = (item.source + "|" + item.title + "|" + item.author).toLocaleLowerCase();
     if (seen.has(key)) return false; seen.add(key); return true;
   });
