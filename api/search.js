@@ -121,23 +121,23 @@ async function previewGutenberg(req, res) {
   let url;
   try { url = new URL(String(req.body?.url || "")); }
   catch (_) { return json(res, 400, { error: "Некорректная ссылка на фрагмент." }); }
-  if (!safeGutenbergFile(url.href) || !/\\.html?$/i.test(url.pathname)) return json(res, 403, { error: "Ознакомительный фрагмент недоступен." });
+  if (!safeGutenbergFile(url.href) || !/\.html?$/i.test(url.pathname)) return json(res, 403, { error: "Ознакомительный фрагмент недоступен." });
   const controller = new AbortController(), timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
     const response = await fetch(url.href, { signal: controller.signal, headers: { Accept: "text/html" } });
     if (!response.ok) throw new Error("Источник вернул HTTP " + response.status + ".");
     const html = (await response.text()).slice(0, 2 * 1024 * 1024);
-    const text = html.replace(/<script\\b[^>]*>[\\s\\S]*?<\\/script>/gi, " ")
-      .replace(/<style\\b[^>]*>[\\s\\S]*?<\\/style>/gi, " ")
-      .replace(/<\\/(p|div|h[1-6]|br|li|section)>/gi, "\\n\\n")
+    const text = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
+      .replace(/<\/(p|div|h[1-6]|br|li|section)>/gi, "\n\n")
       .replace(/<[^>]+>/g, " ")
       .replace(/&nbsp;|&#160;/gi, " ").replace(/&amp;/gi, "&")
       .replace(/&quot;|&#34;/gi, '"').replace(/&#39;|&apos;/gi, "'")
       .replace(/&lt;/gi, "<").replace(/&gt;/gi, ">")
-      .replace(/[ \\t]+/g, " ").replace(/\\n[ \\t]+/g, "\\n")
-      .replace(/\\n{3,}/g, "\\n\\n").trim().slice(0, 2200);
+      .replace(/[ \t]+/g, " ").replace(/\n[ \t]+/g, "\n")
+      .replace(/\n{3,}/g, "\n\n").trim().slice(0, 2200);
     if (text.length < 100) return json(res, 422, { error: "Ознакомительный фрагмент не найден." });
-    return json(res, 200, { text: text + "\\n\\n…" });
+    return json(res, 200, { text: text + "\n\n…" });
   } catch (error) {
     return json(res, 502, { error: error && error.name === "AbortError" ? "Источник не ответил вовремя." : String(error.message || "Не удалось получить фрагмент.") });
   } finally { clearTimeout(timer); }
