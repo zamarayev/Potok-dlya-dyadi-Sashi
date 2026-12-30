@@ -267,14 +267,18 @@ export default async function handler(req, res) {
   if (req.body?.action === "download") return downloadFile(req, res);
   const author = clean(req.body?.author, 180), title = clean(req.body?.title, 240);
   if (!author && !title) return json(res, 400, { error: "Укажите автора или название книги." });
+  const authorVariants = author ? [...new Set([author, transliterateAuthor(author)].filter(Boolean))] : [""];
+  const searchVariants = fn => Promise.all(authorVariants.map(value => fn(value, title))).then(groups => groups.flat());
   const tasks = [
-    ["Open Library", () => openLibrary(author, title)],
-    ["Google Books", () => googleBooks(author, title)],
-    ["Internet Archive", () => internetArchive(author, title)],
-    ["Library of Congress", () => locBooks(author, title)],
-    ["Project Gutenberg", () => gutenberg(author, title)],
-    ["Викитека (рус.)", () => wikisource("ru.wikisource.org", "Викитека", author, title)],
-    ["Вікіджерела", () => wikisource("uk.wikisource.org", "Вікіджерела", author, title)]
+    ["Open Library", () => searchVariants(openLibrary)],
+    ["Google Books", () => searchVariants(googleBooks)],
+    ["Internet Archive", () => searchVariants(internetArchive)],
+    ["Library of Congress", () => searchVariants(locBooks)],
+    ["Project Gutenberg", () => searchVariants(gutenberg)],
+    ...(author ? [] : [
+      ["Викитека (рус.)", () => wikisource("ru.wikisource.org", "Викитека", author, title)],
+      ["Вікіджерела", () => wikisource("uk.wikisource.org", "Вікіджерела", author, title)]
+    ])
   ];
   const settled = await Promise.allSettled(tasks.map(task => task[1]()));
   const results = [], sources = [];
@@ -284,13 +288,25 @@ export default async function handler(req, res) {
   });
   // Search must match the requested metadata field, never arbitrary book text.
   // Every word in the query must occur in the corresponding catalog field.
+  const transliterateAuthor = value => String(value || "").toLocaleLowerCase()
+    .replace(/[а-яёіїєґ]/g, char => ({
+      а:"a", б:"b", в:"v", г:"h", ґ:"g", д:"d", е:"e", ё:"yo", ж:"zh", з:"z",
+      и:"y", і:"i", ї:"yi", й:"y", к:"k", л:"l", м:"m", н:"n", о:"o", п:"p",
+      р:"r", с:"s", т:"t", у:"u", ф:"f", х:"kh", ц:"ts", ч:"ch", ш:"sh",
+      щ:"shch", ъ:"", ы:"y", ь:"", э:"e", ю:"yu", я:"ya", є:"ye"
+    })[char] || char);
   const normalizeSearch = value => String(value || "").normalize("NFKD")
     .replace(/[\\u0300-\\u036f]/g, "").toLocaleLowerCase()
     .replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
   const containsAllTerms = (field, query) => {
     const haystack = normalizeSearch(field);
+    const haystackLatin = normalizeSearch(transliterateAuthor(haystack));
     const terms = normalizeSearch(query).split(/\\s+/).filter(Boolean);
-    return !!haystack && terms.length > 0 && terms.every(term => haystack.includes(term));
+    const latinTerms = normalizeSearch(transliterateAuthor(query)).split(/\\s+/).filter(Boolean);
+    return !!haystack && terms.length > 0 && (
+      terms.every(term => haystack.includes(term)) ||
+      latinTerms.every(term => haystackLatin.includes(term))
+    );
   };
   const seen = new Set();
   const unique = results.filter(item => {
