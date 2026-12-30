@@ -565,26 +565,45 @@ function showBookPreview(title,text){
   dialog.showModal();
 }
 async function previewSearchBook(book,button){
-  const status=$('searchmsg');button.disabled=true;
+  const status=$('searchmsg');
+  const originalLabel=button.textContent;
+  let feedback=button.nextElementSibling;
+  if(!feedback||!feedback.classList.contains('preview-feedback')){
+    feedback=document.createElement('p');feedback.className='hint preview-feedback';
+    feedback.style.cssText='margin:6px 0 0;white-space:pre-wrap';
+    button.insertAdjacentElement('afterend',feedback);
+  }
+  button.disabled=true;
+  button.textContent=L('Загружаю фрагмент…');
+  feedback.textContent=L('Получаю текст из источника…');
   try{
-    status.textContent=L('Загружаю ознакомительный фрагмент…');
-    let html='';
+    let fragment='';
     if(book.importSource){
       const response=await fetch('/api/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'import-wikisource',host:book.importSource.host,pageid:book.importSource.pageid})});
-      const data=await response.json();if(!response.ok)throw new Error(data.error||'Не удалось получить фрагмент.');
-      html=data.html;
-    }else{
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error||('HTTP '+response.status));
+      const parsed=new DOMParser().parseFromString(data.html||'','text/html');
+      fragment=htmlBlocks(parsed).filter(text=>text.trim()).join('\\n\\n').slice(0,2200);
+    }else if(book.previewUrl){
       const response=await fetch('/api/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'preview',url:book.previewUrl})});
-      const data=await response.json();if(!response.ok)throw new Error(data.error||'Фрагмент недоступен.');
-      showBookPreview(book.title,data.text);status.textContent='';return;
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error||('HTTP '+response.status));
+      fragment=String(data.text||'').slice(0,2200);
+    }else{
+      throw new Error('Для этой книги источник не предоставил ссылку на фрагмент.');
     }
-    const parsed=new DOMParser().parseFromString(html,'text/html');
-    const fragment=htmlBlocks(parsed).filter(text=>text.trim()).join('\n\n').slice(0,2200);
-    if(fragment.length<100)throw new Error(L('Ознакомительный фрагмент не найден.'));
-    showBookPreview(book.title,fragment+'\n\n…');
+    if(fragment.trim().length<100)throw new Error(L('Ознакомительный фрагмент не найден.'));
+    showBookPreview(book.title,fragment+'\\n\\n…');
+    feedback.textContent='';
     status.textContent='';
-  }catch(error){status.textContent=L('Не удалось показать фрагмент:')+' '+error.message}
-  finally{button.disabled=false}
+  }catch(error){
+    const message=error&&error.message?error.message:String(error);
+    feedback.textContent=L('Не удалось показать фрагмент:')+' '+message;
+    status.textContent=L('Не удалось показать фрагмент:')+' '+message;
+  }finally{
+    button.disabled=false;
+    button.textContent=originalLabel;
+  }
 }
 async function importWikisourceBook(book,button){
   const status=$('searchmsg');button.disabled=true;
