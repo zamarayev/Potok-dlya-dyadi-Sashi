@@ -61,13 +61,16 @@ function transliterateAuthor(value) {
 function catalogSearchShortcut(source, url, author, title) {
   const query = [author, title].filter(Boolean).join(" ");
   const target = new URL(url);
-  target.searchParams.set(source === "Lib in UA" ? "s" : "q", query);
+  const parameter = source === "Lib in UA" ? "s" :
+    source === "УкрЛіб" ? "Q" : source === "Lib.ru" ? "Search" : "q";
+  target.searchParams.set(parameter, query);
   return {
     id: "search:" + source.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
     title: "Пошук у каталозі: " + query,
     author: author || "",
     year: null,
     source,
+    language: source === "УкрЛіб" || source === "Беринда" || source === "Lib in UA" ? "uk" : source === "Lib.ru" ? "ru" : "",
     description: "Це перехід до результатів пошуку на сайті каталогу. Доступність повного тексту та умови читання визначає сам каталог.",
     downloadUrl: null,
     readUrl: target.href,
@@ -99,7 +102,7 @@ async function librukAuthor(author, title) {
     title: "Твори автора: " + name,
     author: name,
     year: null,
-    source: "Libruk",
+    source: "Libruk", language: "uk",
     description: "Сторінка автора в українській електронній бібліотеці. На ній зібрано перелік творів; доступність читання та файлів указана для кожного твору окремо.",
     downloadUrl: null,
     readUrl: authorUrl,
@@ -130,7 +133,7 @@ async function internetArchive(author, title) {
       id: "ia:" + identifier, title: clean(item.title) || "Без названия",
       author: creators.map(value => clean(value, 180)).filter(Boolean).join(", "),
       year: clean(item.year || item.date, 20) || null,
-      source: "Internet Archive", description: clean(item.description, 420),
+      source: "Internet Archive", language: Array.isArray(item.language) ? item.language[0] : item.language, description: clean(item.description, 420),
       downloadUrl: null, readUrl: record, recordUrl: record, kind: "read",
       accessNote: "Цифровая копия или запись в Internet Archive. Возможность чтения зависит от прав и режима доступа: открытый доступ, ограниченный просмотр или библиотечная выдача."
     };
@@ -148,7 +151,7 @@ async function locBooks(author, title) {
       title: clean(item.title) || "Без названия",
       author: contributors.map(value => clean(value, 180)).filter(Boolean).join(", "),
       year: clean(item.date || item.issued, 20) || null,
-      source: "Library of Congress", description: clean(item.description, 420),
+      source: "Library of Congress", language: Array.isArray(item.language) ? item.language[0] : item.language, description: clean(item.description, 420),
       downloadUrl: null, readUrl: record, recordUrl: record, kind: "catalog",
       accessNote: "Запись из оцифрованных книжных коллекций Библиотеки Конгресса США. Это не полный общий каталог библиотеки; полный текст может быть недоступен онлайн."
     };
@@ -164,7 +167,7 @@ async function googleBooks(author, title) {
     return {
       id: "gb:" + item.id, title: clean(volume.title) || "Без названия",
       author: (volume.authors || []).join(", "), year: (volume.publishedDate || "").slice(0, 4) || null,
-      source: "Google Книги", description: clean(volume.description),
+      source: "Google Книги", language: volume.language, description: clean(volume.description),
       downloadUrl: null, downloadFormat: null,
       readUrl: safeUrl(access.webReaderLink, ["books.google.com"]),
       recordUrl: safeUrl(volume.infoLink, ["books.google.com"]) || "https://books.google.com/",
@@ -189,7 +192,7 @@ async function gutenberg(author, title) {
     return {
       id: "pg:" + item.id, title: clean(item.title) || "Без названия",
       author: (item.authors || []).map(a => a.name).join(", "), year: null,
-      source: "Project Gutenberg",
+      source: "Project Gutenberg", language: (item.languages || [])[0],
       description: (item.languages || []).join(", ") + " · скачиваний: " + (item.download_count || 0),
       downloadUrl: download, downloadFormat: epub ? "EPUB" : txt ? "TXT" : html ? "HTML" : null,
       readUrl: read || safeUrl("https://www.gutenberg.org/ebooks/" + item.id, ["www.gutenberg.org"]),
@@ -240,7 +243,7 @@ async function wikisource(host, source, author, title) {
     const read = safeUrl(page.fullurl, [host]);
     return {
       id: "ws:" + host + ":" + page.pageid, title: clean(page.title) || "Без названия",
-      author: author || "", year: null, source, description: clean(page.extract),
+      author: author || "", year: null, source, language: host === "uk.wikisource.org" ? "uk" : "ru", description: clean(page.extract),
       downloadUrl: null, importSource: { host, pageid: page.pageid }, readUrl: read, recordUrl: read, kind: "full",
       accessNote: "Полный текст можно добавить на полку. Викитека публикует произведения в общественном достоянии или под свободными лицензиями; проверь применимость прав в своей стране. Источник и авторство сохраняются в книге."
     };
@@ -360,6 +363,8 @@ async function handler(req, res) {
     ["Library of Congress", () => searchVariants(locBooks)],
     ["Project Gutenberg", () => searchVariants(gutenberg)],
     ["Libruk", () => librukAuthor(author, title)],
+    ["УкрЛіб", async () => [catalogSearchShortcut("УкрЛіб", "https://www.ukrlib.com.ua/search.php", author, title)]],
+    ["Lib.ru", async () => [catalogSearchShortcut("Lib.ru", "https://lib.ru/TitleSearch", author, title)]],
     ["Беринда", async () => [catalogSearchShortcut("Беринда", "https://berynda.org/search", author, title)]],
     ["Lib in UA", async () => [catalogSearchShortcut("Lib in UA", "https://lib.in.ua/", author, title)]],
     ["Викитека (рус.)", () => wikisource("ru.wikisource.org", "Викитека", author, title)],
@@ -373,11 +378,27 @@ async function handler(req, res) {
   // Search must match the requested metadata field, never arbitrary book text.
   // Every word in the query must occur in the corresponding catalog field.
   const normalizeSearch = value => normalizeQuery(value);
+  const transliterationVariants = value => {
+    const map = {
+      а:["a"], б:["b"], в:["v"], г:["g","h"], ґ:["g"], д:["d"], е:["e","ye"],
+      ё:["yo","e"], ж:["zh"], з:["z"], и:["i","y"], і:["i"], ї:["yi","i"],
+      й:["y","i"], к:["k"], л:["l"], м:["m"], н:["n"], о:["o"], п:["p"],
+      р:["r"], с:["s"], т:["t"], у:["u"], ф:["f"], х:["kh","h"], ц:["ts"],
+      ч:["ch"], ш:["sh"], щ:["shch"], ъ:[""], ы:["y"], ь:[""], э:["e"],
+      ю:["yu","iu"], я:["ya","ia"], є:["ye","ie"]
+    };
+    let variants = [""];
+    for (const char of String(value || "").toLocaleLowerCase()) {
+      const choices = map[char] || [char];
+      variants = variants.flatMap(prefix => choices.map(choice => prefix + choice)).slice(0, 128);
+    }
+    return [...new Set(variants.map(normalizeSearch).filter(Boolean))];
+  };
   const containsAllTerms = (field, query) => {
     const haystack = normalizeSearch(field);
-    const haystackLatin = normalizeSearch(transliterateAuthor(haystack));
+    const haystackLatin = normalizeSearch(haystack);
     const terms = normalizeSearch(query).split(/\s+/).filter(Boolean);
-    const latinTerms = normalizeSearch(transliterateAuthor(query)).split(/\s+/).filter(Boolean);
+    const latinVariants = transliterationVariants(query).map(value => value.split(/\s+/).filter(Boolean));
     const fuzzyMatch = (term, text) => text.split(/\s+/).some(word => {
       if (word.includes(term) || term.includes(word)) return true;
       if (Math.abs(word.length - term.length) > 1 || Math.min(word.length, term.length) < 5) return false;
@@ -393,19 +414,24 @@ async function handler(req, res) {
     });
     return !!haystack && terms.length > 0 && (
       terms.every(term => fuzzyMatch(term, haystack)) ||
-      latinTerms.every(term => fuzzyMatch(term, haystackLatin))
+      latinVariants.some(variant => variant.length > 0 && variant.every(term => fuzzyMatch(term, haystackLatin)))
     );
   };
   const seen = new Set();
   const unique = results.filter(item => {
-    if (!item.externalSearch) {
-      if (author && !containsAllTerms(item.author, author)) return false;
-      if (title && !containsAllTerms(item.title, title)) return false;
-    }
+    if (author && !containsAllTerms(item.author, author)) return false;
+    if (title && !containsAllTerms(item.title, title)) return false;
     const key = (item.source + "|" + item.title + "|" + item.author).toLocaleLowerCase();
     if (seen.has(key)) return false; seen.add(key); return true;
   });
-  unique.sort((a, b) => (a.downloadUrl ? 0 : 1) - (b.downloadUrl ? 0 : 1) || (a.kind === "full" ? 0 : 1) - (b.kind === "full" ? 0 : 1));
+  const languageRank = value => {
+    const lang = String(value || "").toLocaleLowerCase().split(/[-_]/)[0];
+    if (lang === "uk" || lang === "ukr" || lang === "ua") return 0;
+    if (lang === "ru" || lang === "rus") return 1;
+    if (lang === "en" || lang === "eng") return 2;
+    return 3;
+  };
+  unique.sort((a, b) => languageRank(a.language) - languageRank(b.language));
   return json(res, 200, { results: unique.slice(0, 30), sources, query: { author, title } });
 }
 
